@@ -37,7 +37,7 @@ use crate::protocol::{
     OpenReply, OpenedImage, Reply, Request, Response, ViewInfo,
 };
 use crate::render::scene::{Align, Colour, Interpolation, Item, Scene};
-use crate::render::strip::{Palette, items as strip_items};
+use crate::render::strip::{Palette, close_button, items as strip_items};
 
 /// Identifies a pipe client's request while the viewer answers it, so the
 /// reply reaches the right client. A `marks --wait` request keeps its id until
@@ -79,6 +79,8 @@ pub enum Input {
         #[serde(flatten)]
         modifiers: Modifiers,
     },
+    /// The pointer left the client area.
+    PointerLeave,
     /// A mouse button came up.
     PointerUp {
         /// The button.
@@ -1042,6 +1044,7 @@ impl App {
                 modifiers,
             } => self.pointer_down(button, at, modifiers, effects),
             Input::PointerMove { at, .. } => self.pointer_move(at),
+            Input::PointerLeave => self.pointer = None,
             Input::PointerUp { button, at, .. } => self.pointer_up(button, at),
             Input::DoubleClick { button, at, .. } => self.double_click(button, at),
             Input::Wheel { at, delta, .. } => self.wheel(at, delta),
@@ -1503,7 +1506,12 @@ impl App {
                 return;
             }
             if let Some(image) = self.strip_layout().and_then(|layout| layout.image_at(at)) {
-                self.click_thumbnail(image, modifiers);
+                let picking = modifiers.shift || modifiers.ctrl;
+                if !picking && self.close_button().is_some_and(|(_, hot)| hot) {
+                    self.remove(image, effects);
+                } else {
+                    self.click_thumbnail(image, modifiers);
+                }
                 return;
             }
             if self.near_divider(at) {
@@ -2378,6 +2386,9 @@ impl App {
             if self.done_button().is_some_and(|done| done.contains(at)) {
                 return Cursor::Hand;
             }
+            if self.close_button().is_some_and(|(_, hot)| hot) {
+                return Cursor::Hand;
+            }
             if self.near_divider(at) {
                 return Cursor::SizeWestEast;
             }
@@ -2460,6 +2471,27 @@ impl App {
     fn strip_layout(&self) -> Option<Layout> {
         self.arranged_strip()
             .map(|arranged| self.strip.place(arranged))
+    }
+
+    /// The close button of the thumbnail under the pointer, and whether the
+    /// pointer is on the button or just outside it. There is none during a
+    /// drag or while the list of shortcuts shows.
+    fn close_button(&self) -> Option<(Rect, bool)> {
+        if self.gesture != Gesture::Idle || self.shortcuts {
+            return None;
+        }
+        let at = self.pointer?;
+        let layout = self.strip_layout()?;
+        let image = layout.image_at(at)?;
+        let button = layout.close_button(image, self.images[&image].thumbnail)?;
+        let reach = strip::CLOSE_REACH * self.scale();
+        let target = Rect::new(
+            button.x - reach,
+            button.y - reach,
+            button.width + 2.0 * reach,
+            button.height + 2.0 * reach,
+        );
+        Some((button, target.contains(at)))
     }
 
     fn panes(&self) -> Vec<Pane> {
@@ -2692,6 +2724,7 @@ impl App {
                 to: Point::new(x, area.bottom()),
                 colour: WHITE,
                 width: 2.0 * scale,
+                round: false,
             });
         }
 
@@ -2750,6 +2783,9 @@ impl App {
                 palette,
                 &mut items,
             );
+            if let Some((button, hot)) = self.close_button() {
+                close_button(button, hot, scale, &mut items);
+            }
         }
 
         if let (Some(field), Some(note)) = (self.note_field(), &self.note) {
@@ -3033,6 +3069,7 @@ fn outline(rect: Rect, clip: Rect, colour: Colour, width: f64, items: &mut Vec<I
             to,
             colour,
             width,
+            round: false,
         });
     };
     // The horizontal edges reach over the corners, so the edges meet squarely.
@@ -3120,6 +3157,7 @@ mod tests {
                 at: Point::new(1.0, 2.0),
                 modifiers: Modifiers::NONE,
             },
+            Input::PointerLeave,
             Input::PointerUp {
                 button: Button::Left,
                 at: Point::new(1.0, 2.0),
@@ -4867,6 +4905,72 @@ mod session_tests {
         session.key(Key::Right);
         session.key(Key::Delete);
         assert!(session.app.picked.is_empty());
+    }
+
+    #[test]
+    fn thumbnails_close_with_their_button() {
+        let mut session = Session::tall();
+        session.open(&[
+            r"C:\shots\one.png",
+            r"C:\shots\two.png",
+            r"C:\shots\three.png",
+            r"C:\shots\four.png",
+        ]);
+        let open = |session: &Session| -> Vec<u32> {
+            session.app.set().iter().map(|entry| entry.id.0).collect()
+        };
+        let cell = |session: &Session, image: u32| {
+            let layout = session.app.strip_layout().expect("a strip");
+            let cell = layout.cells.iter().find(|c| c.image == ImageId(image));
+            middle(cell.expect("a thumbnail").rect)
+        };
+        let button = |session: &Session, image: u32| {
+            let layout = session.app.strip_layout().expect("a strip");
+            middle(layout.close_button(ImageId(image), None).expect("a button"))
+        };
+
+        // The button shows only on the thumbnail under the pointer.
+        assert!(session.app.close_button().is_none());
+        let at = cell(&session, 2);
+        assert!(session.move_to(at.x, at.y).contains(&Effect::Redraw));
+        assert!(matches!(session.app.close_button(), Some((_, false))));
+        assert_eq!(lines(&session.app.scene()).len(), 2);
+        let at = button(&session, 2);
+        assert!(session.move_to(at.x, at.y).contains(&Effect::SetCursor {
+            cursor: Cursor::Hand
+        }));
+        assert!(session.send(Input::PointerLeave).contains(&Effect::Redraw));
+        assert!(lines(&session.app.scene()).is_empty());
+
+        // Ctrl+click on the button picks the thumbnail, as elsewhere on it.
+        session.send(Input::PointerDown {
+            button: Button::Left,
+            at,
+            modifiers: Modifiers::CTRL,
+        });
+        assert_eq!(session.app.picked, [ImageId(2)]);
+
+        // A click closes that image, and the shown one stays.
+        session.down(Button::Left, at.x, at.y);
+        session.up(Button::Left, at.x, at.y);
+        assert_eq!(open(&session), [1, 3, 4]);
+        assert_eq!(session.selected(), Some(1));
+
+        // The shown one can be closed too, and the next is then shown.
+        let at = button(&session, 1);
+        session.down(Button::Left, at.x, at.y);
+        session.up(Button::Left, at.x, at.y);
+        assert_eq!(open(&session), [3, 4]);
+        assert_eq!(session.selected(), Some(3));
+
+        // While the list of shortcuts shows, a click only hides it.
+        let at = button(&session, 4);
+        session.move_to(at.x, at.y);
+        session.key(Key::Char('?'));
+        assert!(session.app.close_button().is_none());
+        session.down(Button::Left, at.x, at.y);
+        session.up(Button::Left, at.x, at.y);
+        assert_eq!(open(&session), [3, 4]);
     }
 
     #[test]

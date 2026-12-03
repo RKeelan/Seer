@@ -325,6 +325,18 @@ mod tests {
                     to: Point::new(200.0, 1.0),
                     colour: white,
                     width: 2.0,
+                    round: false,
+                },
+                Item::FillEllipse {
+                    rect: Rect::new(0.0, 50.0, 10.0, 10.0),
+                    colour: white,
+                },
+                Item::Line {
+                    from: Point::new(20.0, 55.0),
+                    to: Point::new(30.0, 55.0),
+                    colour: white,
+                    width: 6.0,
+                    round: true,
                 },
                 Item::StrokeRect {
                     rect: Rect::new(10.0, 10.0, 50.0, 40.0),
@@ -360,6 +372,12 @@ mod tests {
         let pixels = to_pixels(&capture);
         assert_eq!(pixels.get(100, 1), Rgba::WHITE);
         assert_eq!(pixels.get(95, 10).r, 255);
+        // The ellipse fills its middle and not its corners, and a round end
+        // reaches past the end of its line.
+        assert_eq!(pixels.get(5, 55), Rgba::WHITE);
+        assert_eq!(pixels.get(0, 50), Rgba::BLACK);
+        assert_eq!(pixels.get(31, 55), Rgba::WHITE);
+        assert!(pixels.get(32, 52).r < 64);
         let lit = |x0: u32, x1: u32| {
             (x0..x1)
                 .flat_map(|x| (10..50).map(move |y| (x, y)))

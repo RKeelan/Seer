@@ -9,10 +9,11 @@ use std::collections::HashMap;
 
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_FLAT, D2D1_DASH_STYLE_DASH,
-    D2D1_INTERPOLATION_MODE, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
-    D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_STROKE_STYLE_PROPERTIES, ID2D1Bitmap1,
-    ID2D1DeviceContext, ID2D1SolidColorBrush, ID2D1StrokeStyle,
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_ROUND,
+    D2D1_DASH_STYLE_DASH, D2D1_ELLIPSE, D2D1_INTERPOLATION_MODE,
+    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+    D2D1_STROKE_STYLE_PROPERTIES, ID2D1Bitmap1, ID2D1DeviceContext, ID2D1SolidColorBrush,
+    ID2D1StrokeStyle,
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
@@ -27,12 +28,13 @@ use crate::render::vector::Vectors;
 pub type Bitmaps = HashMap<ImageId, ID2D1Bitmap1>;
 
 /// Draws scenes. It keeps what is worth keeping between frames: DirectWrite
-/// state, the dash style, and the SVG images it draws as vectors in place of
-/// their bitmaps.
+/// state, the stroke styles, and the SVG images it draws as vectors in place
+/// of their bitmaps.
 #[derive(Default)]
 pub struct Renderer {
     text: Text,
     dashes: Option<ID2D1StrokeStyle>,
+    round_ends: Option<ID2D1StrokeStyle>,
     /// The images drawn as vectors.
     pub vectors: Vectors,
 }
@@ -144,6 +146,17 @@ impl Renderer {
                     // SAFETY: the rectangle and brush are live.
                     unsafe { context.FillRectangle(&rect(*r), &brush) };
                 }
+                Item::FillEllipse { rect: r, colour: c } => {
+                    let brush = brush(context, *c)?;
+                    let (x, y) = (r.width / 2.0, r.height / 2.0);
+                    let ellipse = D2D1_ELLIPSE {
+                        point: vector(Point::new(r.x + x, r.y + y)),
+                        radiusX: x as f32,
+                        radiusY: y as f32,
+                    };
+                    // SAFETY: the ellipse and brush are live.
+                    unsafe { context.FillEllipse(&ellipse, &brush) };
+                }
                 Item::StrokeRect {
                     rect: r,
                     colour: c,
@@ -166,16 +179,22 @@ impl Renderer {
                     to,
                     colour: c,
                     width,
+                    round,
                 } => {
                     let brush = brush(context, *c)?;
-                    // SAFETY: the brush is live and no stroke style is given.
+                    let style = if *round {
+                        Some(self.round_ends(context)?)
+                    } else {
+                        None
+                    };
+                    // SAFETY: the brush and style are live.
                     unsafe {
                         context.DrawLine(
                             vector(*from),
                             vector(*to),
                             &brush,
                             *width as f32,
-                            None::<&ID2D1StrokeStyle>,
+                            style.as_ref(),
                         )
                     };
                 }
@@ -218,6 +237,23 @@ impl Renderer {
         // SAFETY: the properties are a live local; no custom dashes.
         let style = unsafe { factory.CreateStrokeStyle(&properties, None) }?;
         self.dashes = Some(style.clone());
+        Ok(style)
+    }
+
+    fn round_ends(&mut self, context: &ID2D1DeviceContext) -> Result<ID2D1StrokeStyle> {
+        if let Some(style) = &self.round_ends {
+            return Ok(style.clone());
+        }
+        // SAFETY: GetFactory has no arguments.
+        let factory = unsafe { context.GetFactory() }?;
+        let properties = D2D1_STROKE_STYLE_PROPERTIES {
+            startCap: D2D1_CAP_STYLE_ROUND,
+            endCap: D2D1_CAP_STYLE_ROUND,
+            ..Default::default()
+        };
+        // SAFETY: the properties are a live local; no custom dashes.
+        let style = unsafe { factory.CreateStrokeStyle(&properties, None) }?;
+        self.round_ends = Some(style.clone());
         Ok(style)
     }
 }
