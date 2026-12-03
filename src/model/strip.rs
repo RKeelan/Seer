@@ -18,6 +18,13 @@ pub const THUMBNAIL_WIDTH: f64 = 64.0;
 /// The height of a thumbnail's box.
 pub const THUMBNAIL_HEIGHT: f64 = 48.0;
 
+/// The width and height of a thumbnail's close button.
+const CLOSE_SIZE: f64 = 12.0;
+/// From a thumbnail's top and right edges to its close button.
+const CLOSE_INSET: f64 = 1.0;
+/// How far outside a close button a click still counts as on it.
+pub const CLOSE_REACH: f64 = 3.0;
+
 /// Space at either end of the strip.
 const MARGIN: f64 = 8.0;
 /// Space between thumbnails and brackets.
@@ -88,6 +95,28 @@ impl Layout {
             .map(|cell| cell.image)
     }
 
+    /// The close button of `image`'s thumbnail, on whole pixels. `full` is the
+    /// image's full size, once its thumbnail is decoded. The button sits in
+    /// the picture's top-right corner, or halfway down a picture too shallow
+    /// for that. It takes the box's corner instead while there is no picture,
+    /// and when the picture is so small that the button would cover it.
+    pub fn close_button(&self, image: ImageId, full: Option<PixelSize>) -> Option<Rect> {
+        let cell = self.cells.iter().find(|cell| cell.image == image)?.rect;
+        let size = (CLOSE_SIZE * self.scale).round();
+        let inset = (CLOSE_INSET * self.scale).round();
+        let picture = full
+            .map(|full| fit(full, cell))
+            .filter(|picture| picture.width.max(picture.height) >= 2.0 * size)
+            .unwrap_or(cell);
+        let inset_in = |length: f64| inset.min(((length - size) / 2.0).round());
+        Some(Rect::new(
+            (picture.right() - inset_in(picture.width) - size).round(),
+            (picture.y + inset_in(picture.height)).round(),
+            size,
+            size,
+        ))
+    }
+
     /// The cells at least partly inside the strip's bounds.
     pub fn visible(&self) -> impl Iterator<Item = &Cell> {
         self.cells
@@ -120,6 +149,23 @@ impl Layout {
     fn max_scroll(&self) -> f64 {
         (self.width - self.bounds.width).max(0.0)
     }
+}
+
+/// An image of `size` fitted within `cell`, centred, never enlarged, on whole
+/// pixels.
+pub fn fit(size: PixelSize, cell: Rect) -> Rect {
+    if size.width == 0 || size.height == 0 {
+        return cell;
+    }
+    let (width, height) = (f64::from(size.width), f64::from(size.height));
+    let scale = (cell.width / width).min(cell.height / height).min(1.0);
+    let (width, height) = ((width * scale).round(), (height * scale).round());
+    Rect::new(
+        (cell.x + (cell.width - width) / 2.0).round(),
+        (cell.y + (cell.height - height) / 2.0).round(),
+        width,
+        height,
+    )
 }
 
 /// The strip's band across the bottom of a client area of `size`.
@@ -327,6 +373,37 @@ mod tests {
         assert_eq!(at(100.0, 539.0), Some(ImageId(2)));
         assert_eq!(at(100.0, 520.0), None);
         assert_eq!(at(100.0, 400.0), None);
+    }
+
+    #[test]
+    fn close_buttons_sit_in_the_top_right_corner() {
+        let images = [(ImageId(1), None), (ImageId(2), None)];
+        let layout = arrange(images, BOUNDS, 1.0);
+        // The second box spans x from 80 to 144 and y from 540 to 588.
+        let button = |width, height| {
+            let rect = layout
+                .close_button(ImageId(2), Some(PixelSize::new(width, height)))
+                .unwrap();
+            assert_eq!((rect.width, rect.height), (12.0, 12.0));
+            (rect.x, rect.y)
+        };
+        assert_eq!(button(640, 480), (131.0, 541.0));
+        // A square picture spans x from 88 to 136.
+        assert_eq!(button(700, 700), (123.0, 541.0));
+        // A panorama is 16 high, from y 556 to 572.
+        assert_eq!(button(1600, 400), (131.0, 557.0));
+        // The button would cover an icon, so it goes in the box's corner.
+        assert_eq!(button(16, 16), (131.0, 541.0));
+        assert_eq!(
+            layout.close_button(ImageId(2), None),
+            Some(Rect::new(131.0, 541.0, 12.0, 12.0))
+        );
+        assert_eq!(layout.close_button(ImageId(3), None), None);
+        let layout = arrange(images, BOUNDS, 2.0);
+        assert_eq!(
+            layout.close_button(ImageId(1), None),
+            Some(Rect::new(118.0, 566.0, 24.0, 24.0))
+        );
     }
 
     #[test]

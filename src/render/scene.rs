@@ -55,6 +55,13 @@ pub enum Item {
         /// The fill.
         colour: Colour,
     },
+    /// A filled ellipse.
+    FillEllipse {
+        /// The rectangle it touches the sides of.
+        rect: Rect,
+        /// The fill.
+        colour: Colour,
+    },
     /// A rectangle's outline, centred on its edges.
     StrokeRect {
         /// Where.
@@ -76,6 +83,9 @@ pub enum Item {
         colour: Colour,
         /// The line's width in pixels.
         width: f64,
+        /// Whether the ends are rounded, reaching half the width beyond
+        /// `from` and `to`, rather than cut off square there.
+        round: bool,
     },
     /// A line of text in the system UI font, vertically centred in a
     /// rectangle and trimmed with an ellipsis if it does not fit.

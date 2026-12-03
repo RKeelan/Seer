@@ -13,12 +13,13 @@ use windows::Win32::Graphics::Gdi::{
     ScreenToClient, ValidateRect,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_ADD, VK_BACK, VK_CONTROL, VK_DELETE,
-    VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F24, VK_HOME, VK_LBUTTON, VK_LEFT, VK_MBUTTON, VK_MENU,
-    VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_RBUTTON, VK_RETURN, VK_RIGHT, VK_SHIFT,
-    VK_SPACE, VK_SUBTRACT, VK_TAB, VK_UP,
+    GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    VIRTUAL_KEY, VK_ADD, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F24,
+    VK_HOME, VK_LBUTTON, VK_LEFT, VK_MBUTTON, VK_MENU, VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS,
+    VK_PRIOR, VK_RBUTTON, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_SUBTRACT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
@@ -499,7 +500,19 @@ fn input_for(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Vec<In
                 modifiers,
             }]
         }
-        (WM_MOUSEMOVE, _) => vec![Input::PointerMove { at, modifiers }],
+        (WM_MOUSEMOVE, _) => {
+            // Windows sends WM_MOUSELEAVE once for each time it is asked.
+            let mut track = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            };
+            // SAFETY: the pointer is to a live local of the size it gives.
+            let _ = unsafe { TrackMouseEvent(&mut track) };
+            vec![Input::PointerMove { at, modifiers }]
+        }
+        (WM_MOUSELEAVE, _) => vec![Input::PointerLeave],
         (WM_MOUSEWHEEL, _) => {
             // The wheel's position is in screen coordinates.
             let mut point = POINT {
@@ -612,7 +625,8 @@ extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: L
                 }
                 WM_KEYDOWN | WM_CHAR | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK
                 | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_RBUTTONDBLCLK | WM_MBUTTONDOWN
-                | WM_MBUTTONUP | WM_MBUTTONDBLCLK | WM_MOUSEMOVE | WM_MOUSEWHEEL => {
+                | WM_MBUTTONUP | WM_MBUTTONDBLCLK | WM_MOUSEMOVE | WM_MOUSELEAVE
+                | WM_MOUSEWHEEL => {
                     let inputs = input_for(hwnd, message, wparam, lparam);
                     if inputs.is_empty() {
                         return None;
@@ -858,6 +872,7 @@ mod tests {
         let at = (20 << 16) | 30;
         send(&window, WM_RBUTTONDOWN, 0, at);
         send(&window, WM_MOUSEMOVE, 0, at);
+        send(&window, WM_MOUSELEAVE, 0, 0);
         send(&window, WM_RBUTTONUP, 0, at);
         send(&window, WM_LBUTTONDBLCLK, 0, at);
         send(&window, WM_LBUTTONUP, 0, at);
@@ -869,6 +884,7 @@ mod tests {
             r#"{"type":"key","key":"?"}"#,
             r#"{"type":"pointer_down","button":"right","at":{"x":30.0,"y":20.0}}"#,
             r#"{"type":"pointer_move","at":{"x":30.0,"y":20.0}}"#,
+            r#"{"type":"pointer_leave"}"#,
             r#"{"type":"pointer_up","button":"right","at":{"x":30.0,"y":20.0}}"#,
             r#"{"type":"pointer_down","button":"left","at":{"x":30.0,"y":20.0}}"#,
             r#"{"type":"double_click","button":"left","at":{"x":30.0,"y":20.0}}"#,

@@ -5,8 +5,8 @@
 //! is drawn as an empty box, so the strip has its final shape at once.
 
 use crate::model::ImageId;
-use crate::model::geometry::{PixelSize, Rect};
-use crate::model::strip::Layout;
+use crate::model::geometry::{PixelSize, Point, Rect};
+use crate::model::strip::{Layout, fit};
 use crate::render::scene::{Align, Colour, Item};
 
 /// The strip's colours.
@@ -100,21 +100,33 @@ pub fn items(
     }
 }
 
-/// An image of `size` fitted within `cell`, centred, never enlarged, on whole
-/// pixels.
-fn fit(size: PixelSize, cell: Rect) -> Rect {
-    if size.width == 0 || size.height == 0 {
-        return cell;
+/// The close button's disc: the red of a Windows title bar's close button.
+const CLOSE: Colour = Colour::rgb(0xC4, 0x2B, 0x1C);
+/// The disc while the pointer is on the button: a brighter red.
+const CLOSE_HOT: Colour = Colour::rgb(0xF0, 0x46, 0x34);
+
+/// Adds a thumbnail's close button, a white cross on a red disc, to `items`.
+/// The disc is brighter while the pointer is on the button (`hot`).
+pub fn close_button(rect: Rect, hot: bool, scale: f64, items: &mut Vec<Item>) {
+    items.push(Item::FillEllipse {
+        rect,
+        colour: if hot { CLOSE_HOT } else { CLOSE },
+    });
+    let inset = 3.75 * scale;
+    let (left, right) = (rect.x + inset, rect.right() - inset);
+    let (top, bottom) = (rect.y + inset, rect.bottom() - inset);
+    for (from, to) in [
+        (Point::new(left, top), Point::new(right, bottom)),
+        (Point::new(left, bottom), Point::new(right, top)),
+    ] {
+        items.push(Item::Line {
+            from,
+            to,
+            colour: Colour::rgb(255, 255, 255),
+            width: 1.25 * scale,
+            round: true,
+        });
     }
-    let (width, height) = (f64::from(size.width), f64::from(size.height));
-    let scale = (cell.width / width).min(cell.height / height).min(1.0);
-    let (width, height) = ((width * scale).round(), (height * scale).round());
-    Rect::new(
-        (cell.x + (cell.width - width) / 2.0).round(),
-        (cell.y + (cell.height - height) / 2.0).round(),
-        width,
-        height,
-    )
 }
 
 #[cfg(test)]
