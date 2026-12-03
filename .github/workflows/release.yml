@@ -41,7 +41,7 @@ jobs:
       - name: Package
         run: |
           $zip = "seer-${{ steps.version.outputs.version }}-x86_64-windows.zip"
-          Compress-Archive -Path target/release/seer.exe, target/release/seerw.exe, LICENSE, README.md -DestinationPath $zip
+          Compress-Archive -Path target/release/seer.exe, target/release/seerw.exe, LICENSE, README.md, docs -DestinationPath $zip
           "ZIP=$zip" >> $env:GITHUB_ENV
 
       - name: Create the release
@@ -51,7 +51,7 @@ jobs:
 
   # Opens a pull request to microsoft/winget-pkgs that adds the release, using
   # the previous version's manifests there as the template. It does nothing
-  # until the WINGET_TOKEN secret is set (see README.md's "Releasing").
+  # until the WINGET_TOKEN secret is set (see docs/releasing.md).
   winget:
     needs: release
     runs-on: windows-latest
