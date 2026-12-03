@@ -6,7 +6,7 @@ Seer is a fast, single-window image viewer for Windows, written in Rust as a nat
 
 README.md's "Developing Seer" lists the commands for building, testing, measuring coverage, formatting, linting and benchmarking. Before finishing a change, run `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` and the coverage check, `cargo llvm-cov --all-targets --ignore-filename-regex 'src[\\/]bin[\\/]' --fail-under-lines 75`, which CI enforces.
 
-Never push a `v*` tag: it publishes a release (see README.md's "Releasing"), and releasing is the maintainer's call.
+Never push a `v*` tag: it publishes a release (see docs/releasing.md), and releasing is the maintainer's call.
 
 Keep `src/bin/seer.rs` and `src/bin/seerw.rs` thin entry points that call into the library: they are left out of the coverage measurement, so logic there goes untested.
 
@@ -14,7 +14,7 @@ Every `unsafe` block carries a `// SAFETY:` comment saying why it is sound; clip
 
 ## Testing the viewer without the desktop
 
-Never test against the developer's own viewer or show a window on their desktop. Drive a headless viewer on an instance of your own, using only `seer.exe`; README.md describes each command.
+Never test against the developer's own viewer or show a window on their desktop. Drive a headless viewer on an instance of your own, using only `seer.exe`; README.md describes its commands, and docs/developing.md the headless viewer and the debug commands.
 
 - Pick a unique instance name and pass it as `--instance <name>` to every `seerw` and `seer` call (or set `SEER_INSTANCE`). Viewers on different instances never meet.
 - Start the viewer with `seerw --headless --instance <name> [files…]`. It creates its window but never shows it or takes the focus, and draws on WARP, so screenshots are the same on every machine. `seer open --instance <name> …` then adds images to it.
