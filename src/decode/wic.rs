@@ -718,8 +718,8 @@ fn open_error(path: &Path, error: &windows::core::Error) -> Error {
         return not_found(path);
     }
     if code == WINCODEC_ERR_COMPONENTNOTFOUND || code == WINCODEC_ERR_UNKNOWNIMAGEFORMAT {
-        if let Some(codec) = extension_codec(path) {
-            return codec_missing(path, codec);
+        if let Some(error) = missing_codec(path) {
+            return error;
         }
         return Error::new(
             ErrorCode::UnsupportedFormat,
@@ -1055,8 +1055,12 @@ mod tests {
         let fake = dir.join("photo.heic");
         std::fs::write(&fake, "not an image either").unwrap();
         let error = decode(&fake, DecodeTarget::Full).unwrap_err();
-        assert_eq!(error.code, ErrorCode::CodecMissing);
-        assert!(error.message.contains("HEIF"), "{}", error.message);
+        if missing_codec(&fake).is_some() {
+            assert_eq!(error.code, ErrorCode::CodecMissing);
+            assert!(error.message.contains("HEIF"), "{}", error.message);
+        } else {
+            assert_eq!(error.code, ErrorCode::UnsupportedFormat);
+        }
     }
 
     #[test]
