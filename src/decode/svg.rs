@@ -139,8 +139,8 @@ impl Svg {
         let (bitmap, context) = self.target(size)?;
         let document = document(&context, &self.source, self.size)?;
         let scale = Matrix3x2 {
-            M11: size.width as f32 / self.size.width as f32,
-            M22: size.height as f32 / self.size.height as f32,
+            m11: size.width as f32 / self.size.width as f32,
+            m22: size.height as f32 / self.size.height as f32,
             ..Matrix3x2::identity()
         };
         // SAFETY: the transform, colour and document are live, and EndDraw
