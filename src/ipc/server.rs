@@ -431,7 +431,7 @@ mod tests {
                     .collect(),
                 failed: vec![],
             })),
-            _ => Err(Error::new(ErrorCode::NotImplemented, "not implemented")),
+            _ => Err(Error::new(ErrorCode::Unexpected, "not implemented")),
         };
         responder.respond(response);
     }
@@ -458,7 +458,7 @@ mod tests {
             Reply::Done
         );
         let error = client::send(&instance, &Request::List).unwrap_err();
-        assert_eq!(error.code, ErrorCode::NotImplemented);
+        assert_eq!(error.code, ErrorCode::Unexpected);
     }
 
     #[test]

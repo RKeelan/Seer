@@ -917,7 +917,7 @@ impl Viewer {
             "an image could not be copied: {}",
             log::error(&error)
         ));
-        self.handle(Input::CopyFailed { error });
+        self.handle(Input::CopyFailed);
     }
 
     /// The selected image, if the first frame should wait for its decode.
@@ -1961,12 +1961,10 @@ mod tests {
                 },
                 Input::PointerMove {
                     at: Point::new(x + 40.0, y + 20.0),
-                    modifiers: Modifiers::NONE,
                 },
                 Input::PointerUp {
                     button,
                     at: Point::new(x + 40.0, y + 20.0),
-                    modifiers: Modifiers::NONE,
                 },
             ]
         };

@@ -38,8 +38,6 @@ pub enum Item {
         clip: Rect,
         /// How to sample the image.
         interpolation: Interpolation,
-        /// From 0 (invisible) to 1 (opaque).
-        opacity: f32,
     },
     /// An image's thumbnail, stretched over a rectangle.
     Thumbnail {

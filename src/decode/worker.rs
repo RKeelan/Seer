@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
@@ -211,7 +211,8 @@ impl Worker {
     }
 
     /// Waits up to `timeout` for the next output.
-    pub fn recv_timeout(&self, timeout: Duration) -> Option<Output> {
+    #[cfg(test)]
+    pub fn recv_timeout(&self, timeout: std::time::Duration) -> Option<Output> {
         self.outputs.recv_timeout(timeout).ok()
     }
 
@@ -290,11 +291,11 @@ mod tests {
         let worker = Worker::spawn(move || {
             counter.fetch_add(1, Ordering::SeqCst);
         });
-        let scaled = DecodeTarget::Scaled {
-            at_least: PixelSize::new(10, 5),
+        let thumbnail = DecodeTarget::Thumbnail {
+            at_most: PixelSize::new(10, 5),
         };
         for (image, path, target) in [
-            (1, path.clone(), scaled),
+            (1, path.clone(), thumbnail),
             (1, path.clone(), DecodeTarget::Full),
             (2, dir.join("absent.png"), DecodeTarget::Full),
         ] {
@@ -305,7 +306,7 @@ mod tests {
             });
         }
         let first = worker.recv().unwrap();
-        assert_eq!(first.target, scaled);
+        assert_eq!(first.target, thumbnail);
         assert_eq!(first.result.unwrap().bitmap_size, PixelSize::new(10, 5));
         assert!(first.finished >= first.started);
         let second = worker.recv().unwrap();

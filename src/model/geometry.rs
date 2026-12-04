@@ -25,7 +25,7 @@ impl Point {
 }
 
 /// A size.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Size {
     /// Width.
     pub width: f64,
@@ -221,7 +221,7 @@ impl TryFrom<u16> for Rotation {
 /// use it as is.
 ///
 /// A point maps as `x' = x·m11 + y·m21 + dx` and `y' = x·m12 + y·m22 + dy`.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
     /// Row 1, column 1.
     pub m11: f64,

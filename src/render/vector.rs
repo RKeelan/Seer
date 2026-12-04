@@ -59,6 +59,7 @@ impl Vectors {
     }
 
     /// Whether `image` is drawn as vectors.
+    #[cfg(test)]
     pub fn contains(&self, image: ImageId) -> bool {
         self.held.contains_key(&image)
     }

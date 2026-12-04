@@ -1,7 +1,7 @@
 //! Images through the Windows Imaging Component.
 //!
 //! [`Decoder`] opens a file as a [`Source`], which can be decoded at any
-//! [`DecodeTarget`]: scaled to cover a size, at full resolution, or as a
+//! [`DecodeTarget`]: fitted within a size, at full resolution, or as a
 //! thumbnail. Every result is premultiplied BGRA with the EXIF orientation
 //! applied, ready to become a Direct2D bitmap.
 //!
@@ -212,6 +212,7 @@ impl Source {
     }
 
     /// How the stored pixels are turned to show the image upright.
+    #[cfg(test)]
     pub fn orientation(&self) -> Orientation {
         match &self.kind {
             Kind::Still(still) => still.orientation,
@@ -415,12 +416,6 @@ impl Still {
     }
 }
 
-/// Opens and decodes `path` at `target`'s size, for callers that decode a
-/// file only once.
-pub fn decode(path: &Path, target: DecodeTarget) -> Result<Decoded> {
-    Decoder::new()?.open(path)?.decode(target)
-}
-
 /// Initialises COM on this thread, if it is not already, and creates a WIC
 /// factory.
 fn wic_factory() -> Result<IWICImagingFactory> {
@@ -563,15 +558,6 @@ pub fn target_size(size: PixelSize, target: DecodeTarget) -> PixelSize {
                 scaled(scale, f64::ceil)
             }
         }
-        DecodeTarget::Scaled { at_least } => {
-            let scale =
-                (f64::from(at_least.width) / width).max(f64::from(at_least.height) / height);
-            if scale >= 1.0 || size.width == 0 || size.height == 0 {
-                size
-            } else {
-                scaled(scale, f64::ceil)
-            }
-        }
         DecodeTarget::Thumbnail { at_most } => {
             let scale = (f64::from(at_most.width) / width)
                 .min(f64::from(at_most.height) / height)
@@ -701,13 +687,12 @@ fn read_orientation(frame: &IWICBitmapFrameDecode) -> u16 {
 }
 
 /// File extensions whose codecs Windows installs only as Store extensions.
-const EXTENSION_CODECS: [(&str, &str); 6] = [
+const EXTENSION_CODECS: [(&str, &str); 5] = [
     ("webp", "WebP Image Extensions"),
     ("heic", "HEIF Image Extensions"),
     ("heif", "HEIF Image Extensions"),
     ("avif", "AV1 Video Extension"),
     ("jxl", "JPEG XL Image Extension"),
-    ("raw", "Raw Image Extension"),
 ];
 
 /// The error for a file that could not be opened.
@@ -774,7 +759,7 @@ fn decode_error(path: &Path, error: &windows::core::Error) -> Error {
 mod tests {
     use super::*;
     use crate::testutil::{
-        Format, GifFrame, Pixels, Rgba, TempDir, write_animated_gif, write_image,
+        Format, GifFrame, Pixels, Rgba, TempDir, decode, write_animated_gif, write_image,
         write_jpeg_with_orientation,
     };
 
@@ -933,30 +918,27 @@ mod tests {
     }
 
     #[test]
-    fn scaled_decodes_are_no_smaller_than_requested() {
+    fn fitted_decodes_scale_in_the_codec_or_not_at_all() {
         let dir = TempDir::new().unwrap();
         let image = Pixels::quadrants(800, 600, COLOURS);
+        let full = PixelSize::new(800, 600);
         for format in [Format::Jpeg, Format::Png] {
             let path = dir.join(format!("large.{}", format.extension()));
             write_image(&path, &image, format).unwrap();
             let source = Decoder::new().unwrap().open(&path).unwrap();
-            for at_least in [
-                PixelSize::new(90, 10),
-                PixelSize::new(150, 150),
-                PixelSize::new(401, 1),
-                PixelSize::new(1000, 100),
+            // The JPEG codec scales by 1/2, 1/4 or 1/8; a fit that none of
+            // those covers, and every fit of a PNG, decodes in full.
+            for (within, jpeg) in [
+                (PixelSize::new(150, 150), PixelSize::new(150, 113)),
+                (PixelSize::new(401, 1000), full),
+                (PixelSize::new(1000, 100), PixelSize::new(134, 100)),
+                (PixelSize::new(2000, 300), PixelSize::new(400, 300)),
             ] {
-                let decoded = source.decode(DecodeTarget::Scaled { at_least }).unwrap();
+                let decoded = source.decode(DecodeTarget::Fit { within }).unwrap();
                 let got = decoded.bitmap_size;
-                assert_eq!(decoded.size, PixelSize::new(800, 600));
-                assert!(
-                    got.width >= at_least.width.min(800) && got.height >= at_least.height.min(600),
-                    "{format:?}: asked for {at_least:?}, got {got:?}"
-                );
-                assert_eq!(
-                    got,
-                    target_size(decoded.size, DecodeTarget::Scaled { at_least })
-                );
+                let expected = if format == Format::Jpeg { jpeg } else { full };
+                assert_eq!(decoded.size, full);
+                assert_eq!(got, expected, "{format:?}: asked for {within:?}");
                 let colours = quadrant_colours(&to_pixels(&decoded));
                 for (a, e) in colours.into_iter().zip(COLOURS) {
                     assert!(near(a, e), "{format:?} at {got:?}: {colours:?}");
@@ -970,10 +952,10 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let path = dir.join("sideways.jpg");
         write_jpeg_with_orientation(&path, &Pixels::quadrants(800, 400, COLOURS), 6).unwrap();
-        let at_least = PixelSize::new(100, 300);
-        let decoded = decode(&path, DecodeTarget::Scaled { at_least }).unwrap();
+        let within = PixelSize::new(100, 300);
+        let decoded = decode(&path, DecodeTarget::Fit { within }).unwrap();
         assert_eq!(decoded.size, PixelSize::new(400, 800));
-        assert_eq!(decoded.bitmap_size, PixelSize::new(150, 300));
+        assert_eq!(decoded.bitmap_size, PixelSize::new(100, 200));
     }
 
     #[test]
@@ -989,9 +971,6 @@ mod tests {
     #[test]
     fn target_sizes() {
         let size = PixelSize::new(4000, 3000);
-        let scaled = |w, h| DecodeTarget::Scaled {
-            at_least: PixelSize::new(w, h),
-        };
         assert_eq!(target_size(size, DecodeTarget::Full), size);
         let fit = |w, h| DecodeTarget::Fit {
             within: PixelSize::new(w, h),
@@ -1009,19 +988,10 @@ mod tests {
             target_size(PixelSize::new(0, 0), fit(10, 10)),
             PixelSize::new(0, 0)
         );
-        assert_eq!(
-            target_size(size, scaled(1000, 100)),
-            PixelSize::new(1000, 750)
-        );
-        assert_eq!(
-            target_size(size, scaled(100, 1500)),
-            PixelSize::new(2000, 1500)
-        );
-        assert_eq!(target_size(size, scaled(5000, 10)), size);
-        assert_eq!(
-            target_size(size, scaled(1001, 1)),
-            PixelSize::new(1001, 751)
-        );
+        assert_eq!(target_size(size, fit(1000, 100)), PixelSize::new(134, 100));
+        assert_eq!(target_size(size, fit(100, 1500)), PixelSize::new(100, 75));
+        assert_eq!(target_size(size, fit(5000, 10)), PixelSize::new(14, 10));
+        assert_eq!(target_size(size, fit(1001, 1)), PixelSize::new(2, 1));
         let thumbnail = |w, h| DecodeTarget::Thumbnail {
             at_most: PixelSize::new(w, h),
         };
@@ -1035,7 +1005,6 @@ mod tests {
             PixelSize::new(10, 1)
         );
         let empty = PixelSize::new(0, 0);
-        assert_eq!(target_size(empty, scaled(10, 10)), empty);
         assert_eq!(target_size(empty, thumbnail(10, 10)), empty);
     }
 
