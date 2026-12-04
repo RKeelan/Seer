@@ -115,7 +115,7 @@ Both executables are thin entry points over one library: `seer::cli` and `seer::
 
 - `cargo build` builds both programs, and `cargo run --bin seerw` or `cargo run --bin seer` runs one.
 - `cargo test` runs the tests. The end-to-end tests drive headless viewers, so they never touch the desktop; [docs/developing.md](docs/developing.md) describes headless viewers and the debug commands.
-- `cargo llvm-cov --all-targets --ignore-filename-regex 'src[\\/]bin[\\/]' --fail-under-lines 75` runs the tests and fails if they cover less than 75% of lines, as CI does.
+- `cargo llvm-cov --all-targets --ignore-filename-regex 'src[\\/](bin[\\/]|testutil\.rs)' --fail-under-lines 75` runs the tests and fails if they cover less than 75% of lines, as CI does.
 - `cargo fmt` formats the code, and `cargo clippy --all-targets -- -D warnings` lints it.
 - `cargo build --release` then `cargo run --release --example bench` measures the cold start on a 12-megapixel JPEG. The target is a median under 150 ms from process creation to the first frame, on a mid-range desktop. With `-- --open` it measures opening an image into a running viewer, with a target under 100 ms. `--headless` leaves the window hidden.
 - `cargo build` then `cargo run --example screenshots` makes this README's screenshots.

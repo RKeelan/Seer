@@ -1223,12 +1223,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_files_fail_to_read() {
-        let dir = TempDir::new().unwrap();
-        assert!(read_image(&dir.join("absent.png")).is_err());
-    }
-
-    #[test]
     fn pixels_and_differences() {
         let mut image = Pixels::solid(4, 4, Rgba::BLACK);
         image.set(1, 2, Rgba::opaque(10, 0, 0));

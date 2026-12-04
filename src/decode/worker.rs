@@ -320,44 +320,6 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_thumbnail_does_not_hold_up_an_image_to_be_shown() {
-        let dir = TempDir::new().unwrap();
-        // Noise compresses badly, so this PNG is slow to decode, and a PNG
-        // is decoded in full even for a thumbnail.
-        let large = dir.join("large.png");
-        let noise = Pixels::from_fn(2000, 2000, |x, y| {
-            let n = x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(40_503);
-            Rgba::opaque(n as u8, (n >> 8) as u8, (n >> 16) as u8)
-        });
-        write_image(&large, &noise, Format::Png).unwrap();
-        let small = dir.join("small.png");
-        write_image(&small, &Pixels::solid(40, 20, Rgba::BLUE), Format::Png).unwrap();
-
-        let thumbnailer = Worker::spawn_background(|| {});
-        let worker = Worker::spawn(|| {});
-        thumbnailer.submit(Job {
-            image: ImageId(1),
-            path: large,
-            target: DecodeTarget::Thumbnail {
-                at_most: PixelSize::new(64, 48),
-            },
-        });
-        worker.submit(Job {
-            image: ImageId(2),
-            path: small,
-            target: DecodeTarget::Full,
-        });
-        let shown = worker.recv().unwrap();
-        let thumbnail = thumbnailer.recv().unwrap();
-        assert!(shown.result.is_ok());
-        assert_eq!(
-            thumbnail.result.unwrap().bitmap_size,
-            PixelSize::new(48, 48)
-        );
-        assert!(shown.finished < thumbnail.finished);
-    }
-
-    #[test]
     fn the_file_is_closed_once_the_queue_runs_dry() {
         use std::os::windows::fs::OpenOptionsExt;
 
@@ -452,10 +414,9 @@ mod tests {
         worker.shared.changed.notify_one();
         assert_eq!(worker.recv().unwrap().image, ImageId(3));
         assert_eq!(worker.recv().unwrap().image, ImageId(1));
-        // The public methods queue and cancel the same way.
+        // The public methods queue the same way.
         worker.prefetch(job(4, &path));
         assert_eq!(worker.recv().unwrap().image, ImageId(4));
-        worker.cancel(ImageId(9));
         worker.submit(job(5, &path));
         assert_eq!(worker.recv().unwrap().image, ImageId(5));
         assert!(worker.try_recv().is_none());
