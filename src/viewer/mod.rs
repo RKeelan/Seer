@@ -184,7 +184,7 @@ fn start(args: &RunArgs) -> Result<u8> {
         .map(|path| std::path::absolute(path).map_err(Error::from))
         .collect::<Result<Vec<_>>>()?;
     let select = selection.as_ref().map(|selection| selection.select);
-    let _mutex = match take_instance(&instance, &files, select)? {
+    let _mutex = match take_instance(&instance, &files, select, args.no_activate)? {
         Ownership::Owner(mutex) => mutex,
         Ownership::HandedOff(code) => return Ok(code),
     };
@@ -365,6 +365,10 @@ fn delegated(args: &RunArgs) -> Result<execute::Selection> {
 /// Takes the instance's mutex, or hands the files to the viewer that holds
 /// it.
 ///
+/// With no files, the viewer that holds it is brought to the foreground, as
+/// when the Start menu's shortcut is chosen while it runs, unless
+/// `no_activate` is set, as it is when `seer open` starts a viewer.
+///
 /// A viewer that holds the mutex may not serve its pipe yet, and one that is
 /// exiting may let go of the mutex without answering, so this tries both
 /// again until one succeeds or [`client::LAUNCH_TIMEOUT`] passes.
@@ -372,13 +376,14 @@ fn take_instance(
     instance: &InstanceName,
     files: &[PathBuf],
     select: Option<usize>,
+    no_activate: bool,
 ) -> Result<Ownership> {
     let deadline = Instant::now() + client::LAUNCH_TIMEOUT;
     loop {
         if let Some(mutex) = InstanceMutex::acquire(instance)? {
             return Ok(Ownership::Owner(mutex));
         }
-        if files.is_empty() {
+        if files.is_empty() && no_activate {
             return Ok(Ownership::HandedOff(0));
         }
         match hand_off(instance, files, select) {
@@ -1649,8 +1654,14 @@ mod tests {
         let instance = InstanceName::new(&unique_instance()).unwrap();
         let viewer = headless(&instance, &[]);
         assert!(list(&instance).images.is_empty());
-        // A second viewer with no files leaves the first alone.
+        // A second viewer with no files leaves the first alone, or asks it to
+        // come to the foreground, which a headless viewer ignores.
+        assert_eq!(
+            run(strs(&["--instance", instance.as_str(), "--no-activate"])),
+            0
+        );
         assert_eq!(run(strs(&["--instance", instance.as_str()])), 0);
+        assert!(list(&instance).images.is_empty());
         assert_eq!(
             client::send(&instance, &Request::Quit).unwrap(),
             Reply::Done
