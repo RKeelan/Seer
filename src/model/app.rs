@@ -1900,6 +1900,7 @@ impl App {
         let mut images = Vec::new();
         let mut failed = Vec::new();
         let mut chosen = None;
+        let none_given = files.is_empty();
         let files = self.expand_folders(files, &mut failed);
         for (index, file) in files {
             let canonical = match self.files.canonical(&file.path) {
@@ -1968,6 +1969,10 @@ impl App {
             } else {
                 Effect::FlashTaskbar
             });
+        } else if none_given && activate {
+            // Opening nothing only brings the window forward, as a second
+            // viewer started with no files asks.
+            effects.push(Effect::Activate);
         }
         Reply::Opened(OpenReply { images, failed })
     }
@@ -3654,6 +3659,24 @@ mod session_tests {
         assert!(effects.contains(&Effect::Activate));
         assert!(reply(&effects, id).unwrap().is_ok());
         assert_eq!(session.list().images[1].caption.as_deref(), Some("after"));
+    }
+
+    #[test]
+    fn opening_no_files_activates_only_when_asked() {
+        let mut session = three_images();
+        for activate in [false, true] {
+            let (id, effects) = session.request(Request::Open {
+                files: Vec::new(),
+                group: None,
+                compare: false,
+                activate,
+                select: None,
+            });
+            assert_eq!(effects.contains(&Effect::Activate), activate);
+            assert!(!effects.contains(&Effect::FlashTaskbar));
+            assert!(reply(&effects, id).unwrap().is_ok());
+        }
+        assert_eq!(session.list().images.len(), 3);
     }
 
     #[test]
