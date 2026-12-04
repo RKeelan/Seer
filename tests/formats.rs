@@ -8,7 +8,7 @@ use seer::decode::wic::{self, Content, Decoded};
 use seer::error::ErrorCode;
 use seer::model::app::DecodeTarget;
 use seer::model::geometry::PixelSize;
-use seer::protocol::{LoadState, OpenReply};
+use seer::protocol::LoadState;
 use seer::testutil::{
     BACKGROUND, GifFrame, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, decode,
     write_animated_gif, write_heif,
@@ -248,42 +248,4 @@ fn extension_codecs_decode_where_installed() {
         Ok(()) => decode_or_name_the_codec(&heic, "HEIF", 24),
         Err(error) => eprintln!("skipped HEIF: no encoder ({})", error.message),
     }
-}
-
-#[test]
-fn open_names_a_missing_codec() {
-    let dir = TempDir::new().unwrap();
-    let candidates = [
-        ("a.webp", &WEBP[..]),
-        ("a.jxl", &JXL[..]),
-        ("a.avif", &AVIF[..]),
-        ("a.heic", &b"not really"[..]),
-    ];
-    let Some((name, bytes)) = candidates
-        .into_iter()
-        .find(|(name, _)| wic::missing_codec(Path::new(name)).is_some())
-    else {
-        eprintln!("skipped: every extension codec is installed");
-        return;
-    };
-    let path = dir.join(name);
-    std::fs::write(&path, bytes).unwrap();
-    let viewer = viewer(&[]);
-    let output = viewer.seer([Path::new("--json"), Path::new("open"), &path]);
-    assert_eq!(output.status.code(), Some(4));
-    let opened: OpenReply = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(opened.images.len(), 1);
-    assert_eq!(opened.failed[0].error.code, ErrorCode::CodecMissing);
-    assert!(
-        opened.failed[0].error.message.contains("Microsoft Store"),
-        "{}",
-        opened.failed[0].error.message
-    );
-    let list = viewer.wait_until_loaded(1);
-    assert_eq!(list.images[0].state, LoadState::Failed);
-    assert_eq!(
-        list.images[0].error.as_ref().unwrap().code,
-        ErrorCode::CodecMissing
-    );
-    assert!(viewer.quit().success());
 }

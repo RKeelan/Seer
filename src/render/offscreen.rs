@@ -397,7 +397,7 @@ mod tests {
                 }],
                 ..scene.clone()
             };
-            render(
+            let capture = render(
                 &device,
                 &mut renderer,
                 &scene,
@@ -405,6 +405,18 @@ mod tests {
                 &Bitmaps::new(),
             )
             .unwrap();
+            let pixels = to_pixels(&capture);
+            let lit = |x0: u32, x1: u32| {
+                (x0..x1)
+                    .flat_map(|x| (0..60).map(move |y| (x, y)))
+                    .filter(|&(x, y)| pixels.get(x, y).r > 128)
+                    .count()
+            };
+            let (left, right) = (lit(0, 100), lit(100, 200));
+            match align {
+                Align::Start => assert!(left > 0 && right == 0, "{left} left, {right} right"),
+                _ => assert!(left == 0 && right > 0, "{left} left, {right} right"),
+            }
         }
     }
 

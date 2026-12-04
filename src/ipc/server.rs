@@ -658,9 +658,30 @@ mod tests {
 
     #[test]
     fn the_pipe_admits_only_the_current_user() {
-        let sid = current_user_sid().unwrap();
-        assert!(sid.starts_with("S-1-5-"), "{sid}");
+        use windows::Win32::Security::Authorization::ConvertSecurityDescriptorToStringSecurityDescriptorW;
+        use windows::Win32::Security::DACL_SECURITY_INFORMATION;
+
         let security = CurrentUserOnly::new().unwrap();
-        assert!(!security.descriptor.0.is_null());
+        let mut text = PWSTR::null();
+        // SAFETY: the descriptor is live, and `text` receives a LocalAlloc'd
+        // string that is freed below.
+        unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                security.descriptor,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+        }
+        .unwrap();
+        // SAFETY: the string is valid and null-terminated.
+        let sddl = unsafe { text.to_string() }.unwrap();
+        // SAFETY: the string was allocated with LocalAlloc and is freed only here.
+        unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
+        assert_eq!(
+            sddl,
+            format!("D:P(A;;GA;;;{})", current_user_sid().unwrap())
+        );
     }
 }

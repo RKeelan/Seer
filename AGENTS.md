@@ -4,7 +4,7 @@ Seer is a fast, single-window image viewer for Windows, written in Rust as a nat
 
 ## Commands
 
-README.md's "Developing Seer" lists the commands for building, testing, measuring coverage, formatting, linting and benchmarking. Before finishing a change, run `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` and the coverage check, `cargo llvm-cov --all-targets --ignore-filename-regex 'src[\\/]bin[\\/]' --fail-under-lines 75`, which CI enforces.
+README.md's "Developing Seer" lists the commands for building, testing, measuring coverage, formatting, linting and benchmarking. Before finishing a change, run `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` and the coverage check, `cargo llvm-cov --all-targets --ignore-filename-regex 'src[\\/](bin[\\/]|testutil\.rs)' --fail-under-lines 75`, which CI enforces. It leaves out `src/testutil.rs`, the test helpers, so that they do not count towards the figure.
 
 Never push a `v*` tag: it publishes a release (see docs/releasing.md), and releasing is the maintainer's call.
 
