@@ -7,7 +7,7 @@
 //!
 //! Most formats are still images, and only the first frame is decoded. GIFs
 //! are composed by [`gif`](crate::decode::gif): an animated one decodes to all
-//! its frames at full size, whatever the target, so it can play at once. SVG
+//! its frames at full size, except as a thumbnail, so it can play at once. SVG
 //! files, known by their extension, are rasterised by
 //! [`svg`](crate::decode::svg), and carry their text for the renderer to draw
 //! as vectors.

@@ -3,8 +3,10 @@
 //! The crate builds two executables over this one library: `seerw.exe`, the
 //! viewer (see [`viewer`]), and `seer.exe`, the command line that drives it
 //! over a named pipe (see [`cli`]). Logic that can be tested without the
-//! desktop lives in modules with no Win32 types: [`model`], [`protocol`] and
-//! the argument parsing in [`cli`] and [`viewer::args`].
+//! desktop lives in modules with no window or graphics types: [`model`],
+//! [`protocol`] and the argument parsing in [`cli`] and [`viewer::args`].
+//! [`model::set::DiskFiles`], the real side of the model's [`model::set::Files`]
+//! seam, is the one part of these that reads the file system.
 
 pub mod cli;
 pub mod decode;

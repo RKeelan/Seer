@@ -31,7 +31,8 @@ pub enum ErrorCode {
     OpenFailed,
     /// The file does not exist.
     FileNotFound,
-    /// A folder given to open has no images in it that Seer reads.
+    /// A folder given to open has no images in it that Seer reads, or the
+    /// clipboard given to paste holds no image.
     NoImages,
     /// The file is not an image format Seer can show.
     UnsupportedFormat,

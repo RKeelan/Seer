@@ -1,5 +1,7 @@
-//! The viewer's state and behaviour as pure Rust, with no Win32 types, so all
-//! of it can be tested without a window.
+//! The viewer's state and behaviour as pure Rust, with no window or graphics
+//! types, so all of it can be tested without a window. [`set::DiskFiles`], the
+//! real side of the [`set::Files`] seam, is the one part that reads the file
+//! system; tests supply their own [`set::Files`].
 //!
 //! - [`set`]: the open set, its order, groups and selection.
 //! - [`view`]: zoom, pan, fit and rotation, and the conversions between client

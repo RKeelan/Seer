@@ -217,7 +217,7 @@ fn four_up_tiles_form_a_grid_with_captions_beneath() {
         );
     }
 
-    // A pair added to the group with --compare keeps compare view and joins
+    // An image added to the group with --compare keeps compare view and joins
     // the grid, now three columns.
     let extra = solid(dir.path(), "4.png", Rgba::opaque(255, 255, 0));
     let _: OpenReply = viewer.seer_json([

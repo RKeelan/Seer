@@ -111,7 +111,7 @@ The viewer keeps a small log in `%LOCALAPPDATA%\Seer\logs\seerw.log`, of start-u
 
 Seer is a native Win32 program written in Rust. Building it needs the stable Rust toolchain and the Windows SDK's resource compiler, which comes with the Visual Studio C++ build tools; measuring test coverage also needs [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov).
 
-Both executables are thin entry points over one library: `seer::cli` and `seer::viewer`. The viewer's behaviour lives in `src/model`, which has no Win32 types: `model::app::App` is a state machine that takes each input with the time it arrived, and returns the effects for the window to carry out and a plain-data scene for the renderer to draw. The `seer::viewer` module documentation describes how start-up reaches the first frame quickly.
+Both executables are thin entry points over one library: `seer::cli` and `seer::viewer`. The viewer's behaviour lives in `src/model`, which has no window or graphics types, and in which only `model::set::DiskFiles`, the real side of the `Files` seam, reads the file system. `model::app::App` is a state machine that takes each input with the time it arrived, and returns the effects for the window to carry out and a plain-data scene for the renderer to draw. The `seer::viewer` module documentation describes how start-up reaches the first frame quickly.
 
 - `cargo build` builds both programs, and `cargo run --bin seerw` or `cargo run --bin seer` runs one.
 - `cargo test` runs the tests. The end-to-end tests drive headless viewers, so they never touch the desktop; [docs/developing.md](docs/developing.md) describes headless viewers and the debug commands.

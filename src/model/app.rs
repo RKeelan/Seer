@@ -101,7 +101,8 @@ pub enum Input {
         /// send fractions of a notch.
         delta: f64,
     },
-    /// A touchscreen pinch changed the zoom.
+    /// Zoom by `scale` about `at`. The window never sends this; `seer debug
+    /// input` uses it to set an exact zoom.
     Pinch {
         /// The pinch's centre.
         at: Point,
@@ -330,7 +331,7 @@ pub enum Effect {
         /// The image.
         image: ImageId,
     },
-    /// Send [`Input::Tick`] after a delay, for animations, fades and timeouts.
+    /// Send [`Input::Tick`] after a delay, for the readout's fade and timeouts.
     /// A later request replaces an earlier one still pending.
     WakeAfter {
         /// The delay in milliseconds.
@@ -709,7 +710,7 @@ pub const NOT_IN_A_GROUP: &str = "Not in a group: select thumbnails and press G"
 pub const NOTHING_TO_PASTE: &str = "No image to paste";
 /// What the readout says when a paste could not be made.
 pub const PASTE_FAILED: &str = "Could not paste";
-/// The interval between frames of an animation.
+/// The interval between frames of the readout's fade.
 const FRAME: Duration = Duration::from_millis(16);
 /// How far, in pixels at 100% scale, the pointer must move with a button
 /// down before a press becomes a drag.
@@ -4493,8 +4494,7 @@ mod session_tests {
         session.key(Key::Delete);
         assert_eq!(session.marks().len(), 1);
         assert_eq!(session.list().images.len(), 3);
-        // A right click away from the marks selects nothing; Escape clears a
-        // selection.
+        // A right click on a mark selects it; Escape clears a selection.
         session.drag(Button::Right, (150.0, 150.0), (150.0, 150.0));
         assert_eq!(session.app.selected_mark, Some(MarkId(1)));
         session.key(Key::Escape);
