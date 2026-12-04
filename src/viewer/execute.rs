@@ -401,12 +401,12 @@ mod tests {
     use std::sync::mpsc::Receiver;
 
     use super::*;
-    use crate::testutil::{TempDir, shell_items};
+    use crate::testutil::{TempDir, canonical, shell_items};
 
     /// A command object as the factory makes it, with the ends of its
     /// channels.
     fn command() -> (IExecuteCommand, Receiver<Chosen>, Receiver<()>) {
-        crate::testutil::init_com();
+        crate::init_com();
         let (files_sent, files) = mpsc::channel();
         let (released_sent, released) = mpsc::channel();
         let factory: IClassFactory = Factory {
@@ -427,15 +427,6 @@ mod tests {
                 std::fs::write(&path, name).unwrap();
                 path
             })
-            .collect()
-    }
-
-    /// The shell gives each path in its long form, where a temporary
-    /// directory may be named in its short (8.3) form.
-    fn canonical(paths: &[PathBuf]) -> Vec<PathBuf> {
-        paths
-            .iter()
-            .map(|path| std::fs::canonicalize(path).unwrap())
             .collect()
     }
 
@@ -559,7 +550,7 @@ mod tests {
 
     #[test]
     fn the_factory_refuses_aggregation() {
-        crate::testutil::init_com();
+        crate::init_com();
         let (files, _) = mpsc::channel();
         let (released, _) = mpsc::channel();
         let factory: IClassFactory = Factory { files, released }.into();

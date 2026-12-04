@@ -4,18 +4,15 @@
 //! that directory, which these tests read back.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use seer::testutil::{
-    Format, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, assert_similar, read_image,
-    retry, write_image,
+    CTRL_C, Format, HeadlessViewer, Pixels, Rgba, TempDir, assert_similar, read_image, retry,
+    wait_until, write_image,
 };
 use seer::viewer::clipboard::{SINK_DIB, SINK_PNG};
 
 const SEERW: &str = env!("CARGO_BIN_EXE_seerw");
 const SEER: &str = env!("CARGO_BIN_EXE_seer");
-
-const CTRL_C: &str = r#"{"type":"key","key":"c","ctrl":true}"#;
 
 /// Starts a viewer on `path` in a 128 × 96 client area at 100% scale, copying
 /// to `sink` if given.
@@ -28,45 +25,19 @@ fn viewer(path: &Path, sink: Option<&TempDir>) -> HeadlessViewer {
     let viewer = HeadlessViewer::start_with_env(Path::new(SEERW), Path::new(SEER), [path], &env)
         .expect("the viewer starts");
     viewer.wait_until_loaded(1);
-    input(
-        &viewer,
-        &[
-            r#"{"type":"resize","size":{"width":128,"height":96}}"#,
-            r#"{"type":"dpi","dpi":96}"#,
-        ],
-    );
+    viewer.input(&[
+        r#"{"type":"resize","size":{"width":128,"height":96}}"#,
+        r#"{"type":"dpi","dpi":96}"#,
+    ]);
     viewer
-}
-
-fn input(viewer: &HeadlessViewer, events: &[&str]) {
-    let mut args = vec!["debug", "input"];
-    args.extend(events);
-    let output = viewer.seer(&args);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 
 /// A left click at a client point.
 fn click(viewer: &HeadlessViewer, x: f64, y: f64) {
-    input(
-        viewer,
-        &[
-            &format!(r#"{{"type":"pointer_down","button":"left","at":{{"x":{x},"y":{y}}}}}"#),
-            &format!(r#"{{"type":"pointer_up","button":"left","at":{{"x":{x},"y":{y}}}}}"#),
-        ],
-    );
-}
-
-/// Polls until `done`, panicking after [`VIEWER_TIMEOUT`].
-fn wait_until(done: impl Fn() -> bool) {
-    let deadline = Instant::now() + VIEWER_TIMEOUT;
-    while !done() {
-        assert!(Instant::now() < deadline, "gave up waiting");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    viewer.input(&[
+        &format!(r#"{{"type":"pointer_down","button":"left","at":{{"x":{x},"y":{y}}}}}"#),
+        &format!(r#"{{"type":"pointer_up","button":"left","at":{{"x":{x},"y":{y}}}}}"#),
+    ]);
 }
 
 /// What the viewer copied, once it has, as the PNG and the length of the
@@ -98,36 +69,30 @@ fn ctrl_c_copies_the_image_the_marked_region_and_the_turned_view() {
     // The image shows at 100%, its top-left at (32, 32).
     let viewer = viewer(&path, Some(&sink));
 
-    input(&viewer, &[CTRL_C]);
+    viewer.input(&[CTRL_C]);
     let (png, dib) = copied(&sink);
     assert_similar(&image, &png, 2);
     assert_eq!(dib, 124 + 64 * 32 * 4);
 
     // A selected mark copies only what it covers.
-    input(
-        &viewer,
-        &[
-            r#"{"type":"pointer_down","button":"right","at":{"x":40,"y":36}}"#,
-            r#"{"type":"pointer_move","at":{"x":56,"y":52}}"#,
-            r#"{"type":"pointer_up","button":"right","at":{"x":56,"y":52}}"#,
-            r#"{"type":"key","key":"enter"}"#,
-        ],
-    );
+    viewer.input(&[
+        r#"{"type":"pointer_down","button":"right","at":{"x":40,"y":36}}"#,
+        r#"{"type":"pointer_move","at":{"x":56,"y":52}}"#,
+        r#"{"type":"pointer_up","button":"right","at":{"x":56,"y":52}}"#,
+        r#"{"type":"key","key":"enter"}"#,
+    ]);
     click(&viewer, 48.0, 44.0);
-    input(&viewer, &[CTRL_C]);
+    viewer.input(&[CTRL_C]);
     let (png, _) = copied(&sink);
     let marked = Pixels::from_fn(16, 16, |x, y| image.get(x + 8, y + 4));
     assert_similar(&marked, &png, 2);
 
     // The copy is turned as the view is.
-    input(
-        &viewer,
-        &[
-            r#"{"type":"key","key":"escape"}"#,
-            r#"{"type":"key","key":"r"}"#,
-            CTRL_C,
-        ],
-    );
+    viewer.input(&[
+        r#"{"type":"key","key":"escape"}"#,
+        r#"{"type":"key","key":"r"}"#,
+        CTRL_C,
+    ]);
     let (png, _) = copied(&sink);
     let turned = Pixels::from_fn(32, 64, |x, y| image.get(y, 31 - x));
     assert_similar(&turned, &png, 2);
@@ -149,7 +114,7 @@ fn svg_documents_are_copied_at_their_own_size() {
     )
     .unwrap();
     let viewer = viewer(&path, Some(&sink));
-    input(&viewer, &[r#"{"type":"key","key":"plus"}"#, CTRL_C]);
+    viewer.input(&[r#"{"type":"key","key":"plus"}"#, CTRL_C]);
     let (png, _) = copied(&sink);
     let halves = Pixels::from_fn(40, 20, |x, _| if x < 20 { Rgba::RED } else { Rgba::BLUE });
     assert_similar(&halves, &png, 2);
@@ -162,7 +127,7 @@ fn a_headless_viewer_without_a_sink_copies_nothing() {
     let path = dir.join("green.png");
     write_image(&path, &Pixels::solid(8, 8, Rgba::GREEN), Format::Png).unwrap();
     let viewer = viewer(&path, None);
-    input(&viewer, &[CTRL_C]);
+    viewer.input(&[CTRL_C]);
     wait_until(|| viewer.log().contains("could not be copied"));
     assert!(viewer.quit().success());
 }

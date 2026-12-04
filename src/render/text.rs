@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::Direct2D::{
     D2D1_DRAW_TEXT_OPTIONS_CLIP, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
@@ -22,6 +21,7 @@ use windows::core::w;
 
 use crate::error::Result;
 use crate::model::geometry::Rect;
+use crate::render::draw;
 use crate::render::scene::Align;
 
 /// The system UI font.
@@ -66,12 +66,7 @@ impl Text {
     ) -> Result<()> {
         let format = self.format(line.size, line.align, line.bold)?;
         let text: Vec<u16> = line.text.encode_utf16().collect();
-        let rect = D2D_RECT_F {
-            left: line.rect.x as f32,
-            top: line.rect.y as f32,
-            right: line.rect.right() as f32,
-            bottom: line.rect.bottom() as f32,
-        };
+        let rect = draw::rect(line.rect);
         // SAFETY: the text, format, rectangle and brush outlive the call.
         unsafe {
             context.DrawText(

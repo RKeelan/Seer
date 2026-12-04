@@ -12,11 +12,12 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
     DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-use windows::core::{BOOL, HSTRING, PCWSTR, w};
+use windows::Win32::System::Registry::REG_DWORD;
+use windows::core::{BOOL, PCWSTR};
 
 use super::note::colorref;
 use crate::model::app::frame_colours;
+use crate::registry::{Key, Value};
 
 /// Where Windows keeps the light or dark setting, under `HKEY_CURRENT_USER`.
 pub const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -34,22 +35,11 @@ pub fn apps_dark() -> bool {
 /// Whether apps should be dark, per the `AppsUseLightTheme` value under
 /// `key`, a path under `HKEY_CURRENT_USER`.
 pub fn apps_dark_in(key: &str) -> bool {
-    let mut light = 1u32;
-    let mut size = size_of::<u32>() as u32;
-    // SAFETY: the strings outlive the call, and the data pointer and size are
-    // for a live local `u32`, the only type RRF_RT_REG_DWORD accepts.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            &HSTRING::from(key),
-            w!("AppsUseLightTheme"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some((&raw mut light).cast()),
-            Some(&mut size),
-        )
-    };
-    status.is_ok() && light == 0
+    let light = Key::open(key, false)
+        .ok()
+        .flatten()
+        .and_then(|key| key.get("AppsUseLightTheme").ok().flatten());
+    matches!(light, Some(Value::Other(kind, data)) if kind == REG_DWORD.0 && data == 0u32.to_le_bytes())
 }
 
 /// Gives the window's frame the dark or light theme's colours, as the
@@ -94,7 +84,9 @@ pub fn is_theme_change(lparam: LPARAM) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::registry::{Key, TestRoot, Value};
+    use windows::core::HSTRING;
+
+    use crate::registry::TestRoot;
 
     #[test]
     fn the_setting_is_read_from_the_personalize_key() {

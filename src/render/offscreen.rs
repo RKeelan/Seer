@@ -11,16 +11,13 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1Bitmap,
 };
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA,
-    IWICImagingFactory, WICBitmapEncoderNoCache,
+    GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA, WICBitmapEncoderNoCache,
 };
 use windows::Win32::System::Com::StructuredStorage::IPropertyBag2;
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STREAM_SEEK_END,
-    STREAM_SEEK_SET,
-};
+use windows::Win32::System::Com::{STREAM_SEEK_END, STREAM_SEEK_SET};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 
+use crate::decode::wic::wic_factory;
 use crate::error::{Error, Result};
 use crate::model::geometry::{PixelRect, PixelSize};
 use crate::render::device::{Device, bitmap_properties, d2d_size};
@@ -108,13 +105,7 @@ pub fn write_png(path: &Path, capture: &Capture) -> Result<()> {
 
 /// Encodes `capture` as a PNG file's bytes.
 pub fn encode_png(capture: &Capture) -> Result<Vec<u8>> {
-    // SAFETY: initialising COM has no preconditions. It reports S_FALSE or
-    // RPC_E_CHANGED_MODE when COM is already initialised on this thread, and
-    // COM is usable either way, so the result is ignored.
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    // SAFETY: the class id is a constant and no outer object is given.
-    let factory: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }?;
+    let factory = wic_factory()?;
     // SAFETY: no initial contents are given.
     let memory = unsafe { SHCreateMemStream(None) }
         .ok_or_else(|| Error::unexpected("could not make a stream in memory"))?;

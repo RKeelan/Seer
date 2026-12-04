@@ -10,15 +10,12 @@ use seer::model::ImageId;
 use seer::model::geometry::{PixelSize, Rotation};
 use seer::protocol::{ListReply, LoadState, OpenReply, Reply, Timings};
 use seer::testutil::{
-    Format, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, assert_similar, read_image,
+    BACKGROUND, Format, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, assert_similar,
     unique_instance, write_image,
 };
 
 const SEERW: &str = env!("CARGO_BIN_EXE_seerw");
 const SEER: &str = env!("CARGO_BIN_EXE_seer");
-
-/// The background behind the image, in the dark theme.
-const BACKGROUND: Rgba = Rgba::opaque(0x1A, 0x17, 0x14);
 
 fn viewer(files: &[&Path]) -> HeadlessViewer {
     HeadlessViewer::start(Path::new(SEERW), Path::new(SEER), files).expect("the viewer starts")
@@ -49,33 +46,15 @@ fn centred(image: &Pixels) -> Pixels {
 /// to 128 × 96, or the area above the thumbnail strip once
 /// [`size_above_strip`] has sized the window.
 fn screenshot(viewer: &HeadlessViewer, dir: &TempDir, name: &str) -> Pixels {
-    let path = dir.join(name);
-    let reply: Reply = viewer.seer_json([Path::new("screenshot"), &path]);
-    let Reply::Screenshot { path: written, .. } = reply else {
-        panic!("{reply:?}");
-    };
-    assert_eq!(written, path);
-    let shot = read_image(&path).unwrap();
+    let shot = viewer.screenshot(&dir.join(name));
     Pixels::from_fn(128, 96, |x, y| shot.get(x, y))
 }
 
 /// Sizes the client area so that, at 100% scale, the area above the strip of
 /// 84 pixels is 128 × 96.
 fn size_above_strip(viewer: &HeadlessViewer) {
-    debug_input(viewer, r#"{"type":"dpi","dpi":96}"#);
-    debug_input(
-        viewer,
-        r#"{"type":"resize","size":{"width":128,"height":180}}"#,
-    );
-}
-
-fn debug_input(viewer: &HeadlessViewer, event: &str) {
-    let output = viewer.seer(["debug", "input", event]);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    viewer.input(&[r#"{"type":"dpi","dpi":96}"#]);
+    viewer.input(&[r#"{"type":"resize","size":{"width":128,"height":180}}"#]);
 }
 
 fn ids(list: &ListReply) -> Vec<ImageId> {
@@ -114,7 +93,7 @@ fn an_agent_opens_navigates_and_reads_back_screenshots() {
         2,
     );
 
-    debug_input(&viewer, r#"{"type":"key","key":"right"}"#);
+    viewer.input(&[r#"{"type":"key","key":"right"}"#]);
     assert_eq!(viewer.list().selected, Some(opened.images[1].id));
     assert_similar(
         &centred(&second_pixels),
@@ -122,7 +101,7 @@ fn an_agent_opens_navigates_and_reads_back_screenshots() {
         2,
     );
 
-    debug_input(&viewer, r#"{"type":"key","key":"home"}"#);
+    viewer.input(&[r#"{"type":"key","key":"home"}"#]);
     let list = viewer.list();
     assert_eq!(list.selected, Some(opened.images[0].id));
     let view = list.view.unwrap();
@@ -142,10 +121,7 @@ fn an_image_rewritten_on_disk_is_reloaded_and_a_deleted_one_kept() {
     );
     let viewer = viewer(&[&path]);
     viewer.wait_until_loaded(1);
-    debug_input(
-        &viewer,
-        r#"{"type":"resize","size":{"width":128,"height":96}}"#,
-    );
+    viewer.input(&[r#"{"type":"resize","size":{"width":128,"height":96}}"#]);
     let image = |list: &ListReply| list.images[0].clone();
 
     // The program that made the image writes it again, in new colours.
@@ -160,7 +136,7 @@ fn an_image_rewritten_on_disk_is_reloaded_and_a_deleted_one_kept() {
     );
 
     // A rotation survives a reload, even one that changes the image's size.
-    debug_input(&viewer, r#"{"type":"key","key":"r"}"#);
+    viewer.input(&[r#"{"type":"key","key":"r"}"#]);
     let smaller = Pixels::solid(32, 24, Rgba::GREEN);
     write_image(&path, &smaller, Format::Png).unwrap();
     let list = viewer.wait_for(|list| image(list).size == Some(PixelSize::new(32, 24)));
@@ -310,20 +286,13 @@ fn images_are_closed_and_groups_cleared() {
 fn question_mark_shows_the_shortcuts_and_escape_hides_them() {
     let dir = TempDir::new().unwrap();
     let viewer = viewer(&[]);
-    debug_input(&viewer, r#"{"type":"dpi","dpi":96}"#);
-    debug_input(
-        &viewer,
-        r#"{"type":"resize","size":{"width":800,"height":600}}"#,
-    );
+    viewer.input(&[r#"{"type":"dpi","dpi":96}"#]);
+    viewer.input(&[r#"{"type":"resize","size":{"width":800,"height":600}}"#]);
     // A point in the panel's top margin, clear of its text.
-    let probe = |name: &str| {
-        let path = dir.join(name);
-        let _: Reply = viewer.seer_json([Path::new("screenshot"), &path]);
-        read_image(&path).unwrap().get(400, 58)
-    };
+    let probe = |name: &str| viewer.screenshot(&dir.join(name)).get(400, 58);
     assert_eq!(probe("before.png"), BACKGROUND);
 
-    debug_input(&viewer, r#"{"type":"key","key":"?"}"#);
+    viewer.input(&[r#"{"type":"key","key":"?"}"#]);
     let panel = probe("shown.png");
     // The dark theme's panel colour, nearly opaque over the background.
     let near = |value: u8, expected: u8| value.abs_diff(expected) <= 2;
@@ -332,7 +301,7 @@ fn question_mark_shows_the_shortcuts_and_escape_hides_them() {
         "{panel:?}"
     );
 
-    debug_input(&viewer, r#"{"type":"key","key":"escape"}"#);
+    viewer.input(&[r#"{"type":"key","key":"escape"}"#]);
     assert_eq!(probe("hidden.png"), BACKGROUND);
     assert!(viewer.quit().success());
 }

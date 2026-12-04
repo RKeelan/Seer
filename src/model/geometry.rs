@@ -64,6 +64,18 @@ impl Rect {
         }
     }
 
+    /// The rectangle with two opposite corners at `a` and `b`.
+    pub fn spanning(a: Point, b: Point) -> Self {
+        let left = a.x.min(b.x);
+        let top = a.y.min(b.y);
+        Rect::new(left, top, a.x.max(b.x) - left, a.y.max(b.y) - top)
+    }
+
+    /// The centre.
+    pub fn centre(self) -> Point {
+        Point::new(self.x + self.width / 2.0, self.y + self.height / 2.0)
+    }
+
     /// The right edge.
     pub fn right(&self) -> f64 {
         self.x + self.width
@@ -334,10 +346,11 @@ impl Transform {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn close(a: Point, b: Point) -> bool {
+    /// Whether `a` and `b` are the same point but for rounding.
+    pub(crate) fn close(a: Point, b: Point) -> bool {
         (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9
     }
 
@@ -348,6 +361,11 @@ mod tests {
         assert_eq!(rect.bottom(), 60.0);
         assert!(rect.contains(Point::new(10.0, 20.0)));
         assert!(!rect.contains(Point::new(40.0, 30.0)));
+        assert_eq!(rect.centre(), Point::new(25.0, 40.0));
+        assert_eq!(
+            Rect::spanning(Point::new(40.0, 20.0), Point::new(10.0, 60.0)),
+            rect
+        );
         assert!(!rect.contains(Point::new(15.0, 60.0)));
         assert_eq!(
             Rect::from(PixelRect::new(1, 2, 3, 4)),

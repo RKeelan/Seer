@@ -37,14 +37,10 @@ use windows::Win32::Graphics::Imaging::{
     WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom, WICBitmapTransformRotate0,
     WICComponentEnumerateDefault, WICDecodeMetadataCacheOnDemand, WICDecoder,
 };
-use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-};
-use windows::Win32::System::Variant::VT_UI2;
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::core::{GUID, IUnknown, Interface, w};
 
-use crate::decode::gif::{Animation, Gif};
+use crate::decode::gif::{self, Animation, Gif};
 use crate::decode::svg::{self, Svg};
 use crate::error::{Error, ErrorCode, Result};
 use crate::model::app::DecodeTarget;
@@ -299,48 +295,13 @@ impl Still {
     /// The stored pixels scaled to `want`, premultiplied BGRA.
     fn pixels(&self, want: PixelSize) -> windows::core::Result<Vec<u8>> {
         let mut source: IWICBitmapSource = self.frame.cast()?;
-        let mut have = self.stored;
         if want != self.stored
-            && let Some((native, size)) = self.native_scale(want)?
+            && let Some(native) = self.native_scale(want)?
         {
             source = native;
-            have = size;
         }
-        // SAFETY: CreateFormatConverter has no arguments.
-        let converter = unsafe { self.factory.CreateFormatConverter() }?;
-        // SAFETY: the source and GUID outlive the call, and no palette is
-        // needed to convert to a format without one.
-        unsafe {
-            converter.Initialize(
-                &source,
-                &GUID_WICPixelFormat32bppPBGRA,
-                WICBitmapDitherTypeNone,
-                None::<&IWICPalette>,
-                0.0,
-                WICBitmapPaletteTypeCustom,
-            )
-        }?;
-        let mut source: IWICBitmapSource = converter.cast()?;
-        if have != want {
-            // SAFETY: CreateBitmapScaler has no arguments.
-            let scaler = unsafe { self.factory.CreateBitmapScaler() }?;
-            // SAFETY: the source outlives the call; the rest are plain values.
-            unsafe {
-                scaler.Initialize(
-                    &source,
-                    want.width,
-                    want.height,
-                    WICBitmapInterpolationModeFant,
-                )
-            }?;
-            source = scaler.cast()?;
-        }
-        let stride = want.width * 4;
-        let mut pixels = vec![0; stride as usize * want.height as usize];
-        // SAFETY: a null rectangle copies the whole source, which is `want`
-        // in size and fits the buffer at this stride.
-        unsafe { source.CopyPixels(std::ptr::null(), stride, &mut pixels) }?;
-        Ok(pixels)
+        let source = to_pbgra(&self.factory, &source)?;
+        scale_and_copy(&self.factory, &source, want)
     }
 
     /// The smallest size the codec itself can scale the frame to that is no
@@ -371,10 +332,7 @@ impl Still {
     }
 
     /// The frame scaled by the codec itself to [`Still::native_size`].
-    fn native_scale(
-        &self,
-        want: PixelSize,
-    ) -> windows::core::Result<Option<(IWICBitmapSource, PixelSize)>> {
+    fn native_scale(&self, want: PixelSize) -> windows::core::Result<Option<IWICBitmapSource>> {
         let Some(size) = self.native_size(want)? else {
             return Ok(None);
         };
@@ -404,7 +362,7 @@ impl Still {
             self.factory
                 .CreateBitmapFromMemory(size.width, size.height, &format, stride, &pixels)
         }?;
-        Ok(Some((bitmap.cast()?, size)))
+        Ok(Some(bitmap.cast()?))
     }
 
     fn bits_per_pixel(&self, format: &GUID) -> windows::core::Result<u32> {
@@ -418,13 +376,67 @@ impl Still {
 
 /// Initialises COM on this thread, if it is not already, and creates a WIC
 /// factory.
-fn wic_factory() -> Result<IWICImagingFactory> {
-    // SAFETY: initialising COM has no preconditions. It reports S_FALSE or
-    // RPC_E_CHANGED_MODE when COM is already initialised on this thread, and
-    // COM is usable either way, so the result is ignored.
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+pub(crate) fn wic_factory() -> Result<IWICImagingFactory> {
+    crate::init_com();
     // SAFETY: the class id is a constant and no outer object is given.
     Ok(unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }?)
+}
+
+/// `source` converted to premultiplied BGRA. A source with a palette is
+/// converted through its own palette, with its transparent entry.
+pub(crate) fn to_pbgra(
+    factory: &IWICImagingFactory,
+    source: &IWICBitmapSource,
+) -> windows::core::Result<IWICBitmapSource> {
+    // SAFETY: CreateFormatConverter has no arguments.
+    let converter = unsafe { factory.CreateFormatConverter() }?;
+    // SAFETY: the source and GUID outlive the call. No palette is given: a
+    // source with one is converted through its own, and the target format
+    // has none.
+    unsafe {
+        converter.Initialize(
+            source,
+            &GUID_WICPixelFormat32bppPBGRA,
+            WICBitmapDitherTypeNone,
+            None::<&IWICPalette>,
+            0.0,
+            WICBitmapPaletteTypeCustom,
+        )
+    }?;
+    converter.cast()
+}
+
+/// The pixels of `source`, premultiplied BGRA, scaled to `want` with the
+/// Fant scaler if it is another size.
+fn scale_and_copy(
+    factory: &IWICImagingFactory,
+    source: &IWICBitmapSource,
+    want: PixelSize,
+) -> windows::core::Result<Vec<u8>> {
+    let (mut width, mut height) = (0, 0);
+    // SAFETY: both pointers are to live locals.
+    unsafe { source.GetSize(&mut width, &mut height) }?;
+    let mut source = source.clone();
+    if PixelSize::new(width, height) != want {
+        // SAFETY: CreateBitmapScaler has no arguments.
+        let scaler = unsafe { factory.CreateBitmapScaler() }?;
+        // SAFETY: the source outlives the call; the rest are plain values.
+        unsafe {
+            scaler.Initialize(
+                &source,
+                want.width,
+                want.height,
+                WICBitmapInterpolationModeFant,
+            )
+        }?;
+        source = scaler.cast()?;
+    }
+    let stride = want.width * 4;
+    let mut pixels = vec![0; stride as usize * want.height as usize];
+    // SAFETY: a null rectangle copies the whole source, which is `want` in
+    // size and fits the buffer at this stride.
+    unsafe { source.CopyPixels(std::ptr::null(), stride, &mut pixels) }?;
+    Ok(pixels)
 }
 
 /// `pixels`, premultiplied BGRA of `size`, scaled to `want`.
@@ -448,23 +460,7 @@ fn scale(
             pixels,
         )
     }?;
-    // SAFETY: CreateBitmapScaler has no arguments.
-    let scaler = unsafe { factory.CreateBitmapScaler() }?;
-    // SAFETY: the bitmap outlives the call; the rest are plain values.
-    unsafe {
-        scaler.Initialize(
-            &bitmap,
-            want.width,
-            want.height,
-            WICBitmapInterpolationModeFant,
-        )
-    }?;
-    let stride = want.width * 4;
-    let mut scaled = vec![0; stride as usize * want.height as usize];
-    // SAFETY: a null rectangle copies the whole scaled image, which is `want`
-    // in size and fits the buffer at this stride.
-    unsafe { scaler.CopyPixels(std::ptr::null(), stride, &mut scaled) }?;
-    Ok(scaled)
+    scale_and_copy(factory, &bitmap.cast()?, want)
 }
 
 /// If `path`'s extension is one whose codec Windows installs only as a
@@ -667,23 +663,7 @@ fn read_orientation(frame: &IWICBitmapFrameDecode) -> u16 {
     let Ok(reader) = (unsafe { frame.GetMetadataQueryReader() }) else {
         return 1;
     };
-    let mut value = PROPVARIANT::default();
-    // SAFETY: the name is static and the value a live, zeroed PROPVARIANT for
-    // WIC to fill.
-    if unsafe { reader.GetMetadataByName(w!("System.Photo.Orientation"), &mut value) }.is_err() {
-        return 1;
-    }
-    // SAFETY: the tag is checked before the union member it selects is read,
-    // and the variant is cleared once read.
-    unsafe {
-        let orientation = if value.Anonymous.Anonymous.vt == VT_UI2 {
-            value.Anonymous.Anonymous.Anonymous.uiVal
-        } else {
-            1
-        };
-        let _ = PropVariantClear(&mut value);
-        orientation
-    }
+    gif::read_u16(&reader, w!("System.Photo.Orientation")).unwrap_or(1)
 }
 
 /// File extensions whose codecs Windows installs only as Store extensions.
@@ -785,17 +765,6 @@ mod tests {
         ]
     }
 
-    fn near(actual: Rgba, expected: Rgba) -> bool {
-        [
-            (actual.r, expected.r),
-            (actual.g, expected.g),
-            (actual.b, expected.b),
-            (actual.a, expected.a),
-        ]
-        .iter()
-        .all(|(a, e)| a.abs_diff(*e) <= 8)
-    }
-
     #[test]
     fn every_format_decodes_to_the_generated_pixels() {
         let dir = TempDir::new().unwrap();
@@ -809,7 +778,7 @@ mod tests {
             let actual = to_pixels(&decoded);
             if format == Format::Jpeg {
                 for (a, e) in quadrant_colours(&actual).into_iter().zip(COLOURS) {
-                    assert!(near(a, e), "{format:?}: {a:?} is not near {e:?}");
+                    assert!(a.near(e, 8), "{format:?}: {a:?} is not near {e:?}");
                 }
             } else {
                 crate::testutil::assert_similar(&image, &actual, 0);
@@ -869,7 +838,7 @@ mod tests {
             );
             let actual = quadrant_colours(&to_pixels(&decoded));
             for (a, e) in actual.into_iter().zip(corners) {
-                assert!(near(a, e), "orientation {orientation}: {actual:?}");
+                assert!(a.near(e, 8), "orientation {orientation}: {actual:?}");
             }
         }
     }
@@ -941,7 +910,7 @@ mod tests {
                 assert_eq!(got, expected, "{format:?}: asked for {within:?}");
                 let colours = quadrant_colours(&to_pixels(&decoded));
                 for (a, e) in colours.into_iter().zip(COLOURS) {
-                    assert!(near(a, e), "{format:?} at {got:?}: {colours:?}");
+                    assert!(a.near(e, 8), "{format:?} at {got:?}: {colours:?}");
                 }
             }
         }
