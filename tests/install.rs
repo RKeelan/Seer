@@ -32,8 +32,7 @@ fn while_running(target: &Target, during: impl FnOnce()) {
 fn a_running_viewer_is_replaced_and_removed() {
     let root = TestRoot::new().unwrap();
     let files = TempDir::new().unwrap();
-    let trash = files.join("trash");
-    fs::create_dir(&trash).unwrap();
+    let trash = files.join(r"Programs\Seer.old");
     let target = Target {
         software: format!(r"{}\Software", root.path()),
         environment: format!(r"{}\Environment", root.path()),
@@ -51,10 +50,17 @@ fn a_running_viewer_is_replaced_and_removed() {
         install::install(&target, source).unwrap();
     });
     assert_eq!(fs::read_dir(&trash).unwrap().count(), 1);
+    // Uninstalling deletes the viewer moved aside before, which has quit,
+    // and moves aside the running one.
     while_running(&target, || {
         install::uninstall(&target).unwrap();
     });
-    assert_eq!(fs::read_dir(&trash).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(&trash).unwrap().count(), 1);
     assert!(!target.directory.exists());
     assert!(!target.shortcut().exists());
+    // Once nothing in it runs, the next install empties and removes it.
+    install::install(&target, source).unwrap();
+    assert!(!trash.exists());
+    install::uninstall(&target).unwrap();
+    assert!(!target.directory.exists());
 }
