@@ -152,6 +152,7 @@ impl View {
     }
 
     /// The client point over an image point.
+    #[cfg(test)]
     pub fn to_client(&self, frame: Frame, image: Point) -> Point {
         self.transform(frame).apply(image)
     }

@@ -40,9 +40,11 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{GUID, HSTRING, w};
 
+use crate::decode::wic::{Decoded, Decoder};
 use crate::error::{Error, Result};
 use crate::ipc::client;
 use crate::ipc::instance::InstanceName;
+use crate::model::app::DecodeTarget;
 use crate::protocol::{ListReply, LoadState};
 
 /// A colour with straight (not premultiplied) alpha.
@@ -236,16 +238,6 @@ impl Format {
             Format::Bmp => "bmp",
             Format::Tiff => "tif",
             Format::Gif => "gif",
-        }
-    }
-
-    /// The largest channel difference a round trip through the format can
-    /// cause for images built from flat areas, such as
-    /// [`Pixels::quadrants`], measured away from the edges between areas.
-    pub fn tolerance(self) -> u8 {
-        match self {
-            Format::Jpeg => 8,
-            _ => 0,
         }
     }
 
@@ -531,6 +523,11 @@ pub fn read_image(path: &Path) -> Result<Pixels> {
         height,
         data,
     })
+}
+
+/// Opens and decodes `path` at `target`'s size, as the viewer would.
+pub fn decode(path: &Path, target: DecodeTarget) -> Result<Decoded> {
+    Decoder::new()?.open(path)?.decode(target)
 }
 
 /// How long [`retry`] keeps trying.
@@ -1071,7 +1068,8 @@ mod tests {
             } else {
                 image.clone()
             };
-            assert_similar(&expected, &read, format.tolerance());
+            let tolerance = if format == Format::Jpeg { 8 } else { 0 };
+            assert_similar(&expected, &read, tolerance);
         }
     }
 

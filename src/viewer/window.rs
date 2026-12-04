@@ -24,17 +24,17 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
     DispatchMessageW, EN_CHANGE, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx,
-    GWLP_USERDATA, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowLongPtrW,
-    GetWindowTextW, HTCLIENT, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_SIZEALL, IDC_SIZEWE, IsIconic,
-    KillTimer, LoadCursorW, LoadIconW, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
-    SWP_NOACTIVATE, SWP_NOZORDER, SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CHAR,
-    WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCACTIVATE, WM_PAINT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WM_SETCURSOR, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSEXW,
-    WS_EX_NOREDIRECTIONBITMAP, WS_OVERLAPPEDWINDOW,
+    GWLP_USERDATA, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, HTCLIENT,
+    IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_SIZEALL, IDC_SIZEWE, IsIconic, KillTimer, LoadCursorW,
+    LoadIconW, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
+    SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor,
+    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+    TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
+    WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCACTIVATE, WM_PAINT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
+    WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP,
+    WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -83,28 +83,24 @@ pub trait Handler {
     /// The user did something.
     fn input(&mut self, input: Input);
     /// The pointer's shape over the client area.
-    fn cursor(&mut self) -> Cursor {
-        Cursor::Arrow
-    }
+    fn cursor(&mut self) -> Cursor;
     /// The window has the keyboard focus, and may pass it to a child.
-    fn focus(&mut self) {}
+    fn focus(&mut self);
     /// The system's light or dark setting may have changed.
-    fn theme_changed(&mut self) {}
+    fn theme_changed(&mut self);
     /// The window's frame is about to be drawn as active or in the
     /// background.
-    fn activated(&mut self, _active: bool) {}
+    fn activated(&mut self, active: bool);
     /// Watched files have changed.
-    fn files_changed(&mut self) {}
+    fn files_changed(&mut self);
     /// The copier has a copy ready.
-    fn copied(&mut self) {}
+    fn copied(&mut self);
     /// The paster has saved a pasted image.
-    fn pasted(&mut self) {}
+    fn pasted(&mut self);
     /// A child edit control, such as the note field, is about to paint with
     /// `hdc`. Returns the brush for its background, having set its colours
     /// in `hdc`, or `None` for the system's colours.
-    fn control_colours(&mut self, _hdc: HDC, _control: HWND) -> Option<HBRUSH> {
-        None
-    }
+    fn control_colours(&mut self, hdc: HDC, control: HWND) -> Option<HBRUSH>;
 }
 
 type Slot = RefCell<Option<Box<dyn Handler>>>;
@@ -257,7 +253,10 @@ pub fn set_title(hwnd: HWND, title: &str) {
 }
 
 /// The title bar's text.
+#[cfg(test)]
 pub fn title(hwnd: HWND) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+
     let mut buffer = [0u16; 512];
     // SAFETY: the buffer is a live local, and the call writes within it.
     let length = unsafe { GetWindowTextW(hwnd, &mut buffer) };
@@ -506,11 +505,7 @@ fn input_for(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Vec<In
                     at,
                     modifiers,
                 },
-                Input::DoubleClick {
-                    button,
-                    at,
-                    modifiers,
-                },
+                Input::DoubleClick { button, at },
             ]
         }
         (WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP, Some(button)) => {
@@ -519,11 +514,7 @@ fn input_for(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Vec<In
                 // window had no capture.
                 let _ = unsafe { ReleaseCapture() };
             }
-            vec![Input::PointerUp {
-                button,
-                at,
-                modifiers,
-            }]
+            vec![Input::PointerUp { button, at }]
         }
         (WM_MOUSEMOVE, _) => {
             // Windows sends WM_MOUSELEAVE once for each time it is asked.
@@ -535,7 +526,7 @@ fn input_for(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Vec<In
             };
             // SAFETY: the pointer is to a live local of the size it gives.
             let _ = unsafe { TrackMouseEvent(&mut track) };
-            vec![Input::PointerMove { at, modifiers }]
+            vec![Input::PointerMove { at }]
         }
         (WM_MOUSELEAVE, _) => vec![Input::PointerLeave],
         (WM_MOUSEWHEEL, _) => {
@@ -549,7 +540,6 @@ fn input_for(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Vec<In
             vec![Input::Wheel {
                 at: Point::new(f64::from(point.x), f64::from(point.y)),
                 delta: wheel_notches(wparam),
-                modifiers,
             }]
         }
         _ => Vec::new(),
@@ -710,6 +700,11 @@ mod tests {
         fn input(&mut self, input: Input) {
             self.push(serde_json::to_string(&input).unwrap());
         }
+        fn cursor(&mut self) -> Cursor {
+            Cursor::Arrow
+        }
+        fn focus(&mut self) {}
+        fn files_changed(&mut self) {}
         fn theme_changed(&mut self) {
             self.push("theme".into());
         }
@@ -728,10 +723,11 @@ mod tests {
         }
     }
 
-    /// A handler that keeps every default.
-    struct Defaults;
+    /// A handler that does nothing, and leaves edit controls in the system's
+    /// colours.
+    struct Idle;
 
-    impl Handler for Defaults {
+    impl Handler for Idle {
         fn paint(&mut self) {}
         fn resize(&mut self, _: PixelSize) {}
         fn decoded(&mut self) {}
@@ -739,6 +735,18 @@ mod tests {
         fn requests(&mut self) {}
         fn timer(&mut self, _: usize) {}
         fn input(&mut self, _: Input) {}
+        fn cursor(&mut self) -> Cursor {
+            Cursor::Arrow
+        }
+        fn focus(&mut self) {}
+        fn theme_changed(&mut self) {}
+        fn activated(&mut self, _: bool) {}
+        fn files_changed(&mut self) {}
+        fn copied(&mut self) {}
+        fn pasted(&mut self) {}
+        fn control_colours(&mut self, _: HDC, _: HWND) -> Option<HBRUSH> {
+            None
+        }
     }
 
     fn pump() {
@@ -813,13 +821,6 @@ mod tests {
         send(&window, WM_SETTINGCHANGE, 0, environment.as_ptr() as isize);
         send(&window, WM_SETTINGCHANGE, 0, 0);
         assert_eq!(log.borrow().0, ["theme"]);
-
-        window.set_handler(Box::new(Defaults));
-        send(&window, WM_SETTINGCHANGE, 0, colour.as_ptr() as isize);
-        send(&window, WM_NCACTIVATE, 1, 0);
-        for (dark, active) in [(true, true), (true, false), (false, true), (false, false)] {
-            theme::set_frame(window.hwnd(), dark, active);
-        }
     }
 
     #[test]
@@ -876,7 +877,7 @@ mod tests {
             }
         };
         // Without colours from the handler the system's apply.
-        window.set_handler(Box::new(Defaults));
+        window.set_handler(Box::new(Idle));
         assert_ne!(sent(&window), LRESULT(7));
         let log = Rc::new(RefCell::new(Log::default()));
         window.set_handler(Box::new(Recorder(Rc::clone(&log))));

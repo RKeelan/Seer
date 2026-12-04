@@ -42,8 +42,7 @@ use crate::render::strip::{Palette, close_button, items as strip_items};
 /// Identifies a pipe client's request while the viewer answers it, so the
 /// reply reaches the right client. A `marks --wait` request keeps its id until
 /// it is answered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RequestId(pub u64);
 
 /// Something that happened, for the state machine to act on.
@@ -75,9 +74,6 @@ pub enum Input {
     PointerMove {
         /// Where to.
         at: Point,
-        /// The modifier keys held.
-        #[serde(flatten)]
-        modifiers: Modifiers,
     },
     /// The pointer left the client area.
     PointerLeave,
@@ -87,9 +83,6 @@ pub enum Input {
         button: Button,
         /// Where.
         at: Point,
-        /// The modifier keys held.
-        #[serde(flatten)]
-        modifiers: Modifiers,
     },
     /// A mouse button was double-clicked. Follows the second
     /// [`Input::PointerDown`].
@@ -98,9 +91,6 @@ pub enum Input {
         button: Button,
         /// Where.
         at: Point,
-        /// The modifier keys held.
-        #[serde(flatten)]
-        modifiers: Modifiers,
     },
     /// The mouse wheel turned, or a precision touchpad scrolled. A pinch on
     /// a touchpad arrives as a wheel with Ctrl held.
@@ -110,9 +100,6 @@ pub enum Input {
         /// How far, in notches; positive is away from the user. Touchpads
         /// send fractions of a notch.
         delta: f64,
-        /// The modifier keys held.
-        #[serde(flatten)]
-        modifiers: Modifiers,
     },
     /// A touchscreen pinch changed the zoom.
     Pinch {
@@ -213,10 +200,7 @@ pub enum Input {
     },
     /// The window could not carry out [`Effect::Copy`].
     #[serde(skip)]
-    CopyFailed {
-        /// Why.
-        error: Error,
-    },
+    CopyFailed,
     /// The window carried out [`Effect::Paste`]: these files, absolute,
     /// hold what was on the clipboard.
     #[serde(skip)]
@@ -386,19 +370,12 @@ pub enum Effect {
 }
 
 /// What to decode for an image.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DecodeTarget {
-    /// A version at least this large in both dimensions, keeping the aspect
-    /// ratio, for showing quickly at window size.
-    Scaled {
-        /// The smallest acceptable size.
-        at_least: PixelSize,
-    },
     /// A version large enough to show the whole image fitted within this
-    /// size without enlarging it, keeping the aspect ratio. Unlike `Scaled`,
-    /// it needs no knowledge of the image's shape, so it suits the first
-    /// decode of an image at window size.
+    /// size without enlarging it, keeping the aspect ratio. It needs no
+    /// knowledge of the image's shape, so it suits the first decode of an
+    /// image at window size.
     Fit {
         /// The area the image is fitted within.
         within: PixelSize,
@@ -413,8 +390,7 @@ pub enum DecodeTarget {
 }
 
 /// A pointer shape.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cursor {
     /// The normal arrow.
     Arrow,
@@ -829,13 +805,13 @@ struct ImageState {
 }
 
 impl ImageState {
-    fn new(full_requested: bool) -> Self {
+    fn new() -> Self {
         ImageState {
             size: None,
             state: LoadState::Loading,
             error: None,
             missing: false,
-            full_requested,
+            full_requested: false,
             pending: None,
             view: View::default(),
             thumbnail: None,
@@ -1016,11 +992,13 @@ impl App {
     }
 
     /// The marks.
+    #[cfg(test)]
     pub fn marks(&self) -> &Marks {
         &self.marks
     }
 
     /// Whether a plain left drag draws a mark rather than panning.
+    #[cfg(test)]
     pub fn mark_mode(&self) -> bool {
         self.mark_mode
     }
@@ -1043,11 +1021,11 @@ impl App {
                 at,
                 modifiers,
             } => self.pointer_down(button, at, modifiers, effects),
-            Input::PointerMove { at, .. } => self.pointer_move(at),
+            Input::PointerMove { at } => self.pointer_move(at),
             Input::PointerLeave => self.pointer = None,
-            Input::PointerUp { button, at, .. } => self.pointer_up(button, at),
-            Input::DoubleClick { button, at, .. } => self.double_click(button, at),
-            Input::Wheel { at, delta, .. } => self.wheel(at, delta),
+            Input::PointerUp { button, at } => self.pointer_up(button, at),
+            Input::DoubleClick { button, at } => self.double_click(button, at),
+            Input::Wheel { at, delta } => self.wheel(at, delta),
             Input::Pinch { at, scale } => self.zoom_at(at, scale),
             Input::NoteText { text } => {
                 if let Some(note) = &mut self.note {
@@ -1107,7 +1085,7 @@ impl App {
             Input::Copied { size } => {
                 self.notify(format!("Copied {} × {}", size.width, size.height));
             }
-            Input::CopyFailed { .. } => self.notify(COPY_FAILED.to_string()),
+            Input::CopyFailed => self.notify(COPY_FAILED.to_string()),
             Input::Pasted {
                 paste,
                 files,
@@ -1939,7 +1917,7 @@ impl App {
                 old.full_requested = false;
                 old.pending = None;
             } else if !existing {
-                self.images.insert(id, ImageState::new(false));
+                self.images.insert(id, ImageState::new());
                 effects.push(Effect::Watch {
                     image: id,
                     path: file.path.clone(),
@@ -2124,7 +2102,7 @@ impl App {
                 state.pending = None;
                 self.cache.hold(image, cache::bitmap_bytes(size, target));
             }
-            DecodeTarget::Scaled { .. } | DecodeTarget::Fit { .. } => {
+            DecodeTarget::Fit { .. } => {
                 if state.state != LoadState::Loaded {
                     if state.state != LoadState::Preview {
                         state.pending = None;
@@ -2958,7 +2936,6 @@ impl App {
                 } else {
                     Interpolation::Smooth
                 },
-                opacity: 1.0,
             });
             for mark in self.marks.for_image(pane.image) {
                 let whole = view.rect_to_client(frame, mark.rect.into());
@@ -3153,25 +3130,21 @@ mod tests {
             Input::Wheel {
                 at: Point::new(5.0, 6.0),
                 delta: -1.0,
-                modifiers: Modifiers::CTRL,
             }
         );
 
         for input in [
             Input::PointerMove {
                 at: Point::new(1.0, 2.0),
-                modifiers: Modifiers::NONE,
             },
             Input::PointerLeave,
             Input::PointerUp {
                 button: Button::Left,
                 at: Point::new(1.0, 2.0),
-                modifiers: Modifiers::NONE,
             },
             Input::DoubleClick {
                 button: Button::Middle,
                 at: Point::new(1.0, 2.0),
-                modifiers: Modifiers::NONE,
             },
             Input::Pinch {
                 at: Point::new(1.0, 2.0),
@@ -3194,19 +3167,6 @@ mod tests {
     fn internal_inputs_cannot_be_sent_as_synthetic_input() {
         assert!(serde_json::to_string(&Input::Disconnected { id: RequestId(1) }).is_err());
         assert!(serde_json::from_str::<Input>(r#"{"type":"disconnected","id":1}"#).is_err());
-    }
-
-    #[test]
-    fn decode_targets_serialise_with_their_kind() {
-        let target = DecodeTarget::Scaled {
-            at_least: PixelSize::new(10, 20),
-        };
-        let json = serde_json::to_string(&target).unwrap();
-        assert_eq!(
-            json,
-            r#"{"kind":"scaled","at_least":{"width":10,"height":20}}"#
-        );
-        assert_eq!(serde_json::from_str::<DecodeTarget>(&json).unwrap(), target);
     }
 }
 
@@ -3384,7 +3344,6 @@ mod session_tests {
         fn move_to(&mut self, x: f64, y: f64) -> Vec<Effect> {
             self.send(Input::PointerMove {
                 at: Point::new(x, y),
-                modifiers: Modifiers::NONE,
             })
         }
 
@@ -3392,7 +3351,6 @@ mod session_tests {
             self.send(Input::PointerUp {
                 button,
                 at: Point::new(x, y),
-                modifiers: Modifiers::NONE,
             })
         }
 
@@ -3586,7 +3544,6 @@ mod session_tests {
         session.send(Input::Wheel {
             at: Point::new(400.0, 300.0),
             delta: 1.0,
-            modifiers: Modifiers::CTRL,
         });
         assert_eq!(session.view().zoom, ZOOM_STEP);
         session.key(Key::Char('0'));
@@ -4135,8 +4092,8 @@ mod session_tests {
         }));
         let effects = session.send(Input::Decoded {
             image: ImageId(1),
-            target: DecodeTarget::Scaled {
-                at_least: PixelSize::new(1, 1),
+            target: DecodeTarget::Fit {
+                within: PixelSize::new(1, 1),
             },
             size: PixelSize::new(10, 10),
         });
@@ -4435,7 +4392,6 @@ mod session_tests {
         let effects = session.send(Input::Wheel {
             at: Point::new(400.0, 300.0),
             delta: 1.0,
-            modifiers: Modifiers::NONE,
         });
         assert!(
             effects
@@ -4526,7 +4482,6 @@ mod session_tests {
         session.send(Input::DoubleClick {
             button: Button::Left,
             at: Point::new(450.0, 350.0),
-            modifiers: Modifiers::NONE,
         });
         session.up(Button::Left, 450.0, 350.0);
         session.send(Input::NoteText {
@@ -4549,12 +4504,10 @@ mod session_tests {
         session.send(Input::DoubleClick {
             button: Button::Left,
             at: Point::new(700.0, 50.0),
-            modifiers: Modifiers::NONE,
         });
         session.send(Input::DoubleClick {
             button: Button::Right,
             at: Point::new(150.0, 150.0),
-            modifiers: Modifiers::NONE,
         });
         assert!(session.app.note.is_none());
         // F2 without a selected mark does nothing.
@@ -4603,7 +4556,6 @@ mod session_tests {
         session.send(Input::DoubleClick {
             button: Button::Left,
             at: Point::new(150.0, 88.0),
-            modifiers: Modifiers::NONE,
         });
         session.up(Button::Left, 150.0, 88.0);
         session.send(Input::NoteText {
@@ -4708,7 +4660,6 @@ mod session_tests {
         session.send(Input::Wheel {
             at: Point::new(400.0, 300.0),
             delta: 20.0,
-            modifiers: Modifiers::NONE,
         });
         assert!(session.app.scene().items.iter().any(|item| matches!(
             item,
@@ -4856,7 +4807,6 @@ mod session_tests {
             session.send(Input::PointerUp {
                 button: Button::Left,
                 at: Point::new(rect.x + 4.0, rect.y + 4.0),
-                modifiers,
             });
         };
         let groups = |session: &Session| {
@@ -5196,7 +5146,6 @@ mod session_tests {
         session.send(Input::Wheel {
             at: Point::new(600.0, 300.0),
             delta: 3.0,
-            modifiers: Modifiers::NONE,
         });
         let view = session.view();
         assert!(!view.fit);
@@ -5387,7 +5336,6 @@ mod session_tests {
             Input::PointerUp {
                 button: Button::Right,
                 at: Point::new(300.0, 200.0),
-                modifiers: Modifiers::NONE,
             },
             Input::NoteText {
                 text: "typed".into(),
@@ -5543,7 +5491,6 @@ mod session_tests {
         let effects = session.send(Input::Wheel {
             at: Point::new(400.0, 560.0),
             delta: 3.0,
-            modifiers: Modifiers::NONE,
         });
         assert_eq!(thumbnails_asked(&effects), [17, 18, 19]);
         assert_eq!(session.view().zoom, zoom);
@@ -5647,9 +5594,7 @@ mod session_tests {
         assert_eq!(readout(&session), None);
         assert!(session.app.notice.is_none());
 
-        session.send(Input::CopyFailed {
-            error: Error::unexpected("the clipboard is busy"),
-        });
+        session.send(Input::CopyFailed);
         assert_eq!(readout(&session).as_deref(), Some(COPY_FAILED));
         // A zoom replaces the notice, and a notice the zoom.
         session.key(Key::Char('1'));

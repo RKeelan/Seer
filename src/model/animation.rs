@@ -46,6 +46,7 @@ impl Playback {
 
     /// Whether the animation has played as often as it should, and stays on
     /// its last frame.
+    #[cfg(test)]
     pub fn finished(&self) -> bool {
         self.finished
     }

@@ -10,7 +10,7 @@ use seer::model::app::DecodeTarget;
 use seer::model::geometry::PixelSize;
 use seer::protocol::{LoadState, OpenReply, Reply};
 use seer::testutil::{
-    GifFrame, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, read_image,
+    GifFrame, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, decode, read_image,
     write_animated_gif, write_heif,
 };
 
@@ -238,12 +238,12 @@ fn decode_or_name_the_codec(path: &Path, codec: &str, tolerance: u8) {
     if let Some(missing) = wic::missing_codec(path) {
         eprintln!("skipped decoding {}: {}", path.display(), missing.message);
         assert!(missing.message.contains(codec), "{}", missing.message);
-        let error = wic::decode(path, DecodeTarget::Full).unwrap_err();
+        let error = decode(path, DecodeTarget::Full).unwrap_err();
         assert_eq!(error.code, ErrorCode::CodecMissing, "{}", error.message);
         assert!(error.message.contains(codec), "{}", error.message);
         return;
     }
-    let decoded = match wic::decode(path, DecodeTarget::Full) {
+    let decoded = match decode(path, DecodeTarget::Full) {
         Ok(decoded) => decoded,
         // A decoder that claims the extension may still lean on another
         // extension, as AVIF's does on the AV1 codec.

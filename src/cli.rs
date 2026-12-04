@@ -913,7 +913,7 @@ mod tests {
         let instance = unique_instance();
         let (_server, _) = serve(&instance, |request| match request {
             Request::Marks { .. } => Err(Error::new(ErrorCode::Timeout, "no marks in time")),
-            _ => Err(Error::new(ErrorCode::NotImplemented, "not implemented")),
+            _ => Err(Error::new(ErrorCode::Unexpected, "not implemented")),
         });
         let outcome = run_in(&["--instance", &instance, "marks", "--wait"], "");
         assert_eq!(outcome.code, 5);
@@ -922,7 +922,7 @@ mod tests {
         assert_eq!(outcome.code, 1);
         assert_eq!(
             outcome.out,
-            "{\"error\":{\"code\":\"not_implemented\",\"message\":\"not implemented\"}}\n"
+            "{\"error\":{\"code\":\"unexpected\",\"message\":\"not implemented\"}}\n"
         );
     }
 

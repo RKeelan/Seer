@@ -125,6 +125,7 @@ impl Watcher {
     }
 
     /// Whether a file's directory is being watched.
+    #[cfg(test)]
     pub fn is_watching(&self, path: &Path) -> bool {
         path.parent()
             .is_some_and(|directory| self.directories.contains_key(&key(directory)))

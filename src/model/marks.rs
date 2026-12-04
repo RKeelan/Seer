@@ -81,14 +81,10 @@ impl Marks {
         self.marks.iter().find(|mark| mark.id == id)
     }
 
-    /// Replaces a mark's note. Returns false if there is no such mark.
-    pub fn set_note(&mut self, id: MarkId, note: String) -> bool {
-        match self.marks.iter_mut().find(|mark| mark.id == id) {
-            Some(mark) => {
-                mark.note = note;
-                true
-            }
-            None => false,
+    /// Replaces a mark's note, if there is such a mark.
+    pub fn set_note(&mut self, id: MarkId, note: String) {
+        if let Some(mark) = self.marks.iter_mut().find(|mark| mark.id == id) {
+            mark.note = note;
         }
     }
 
@@ -114,16 +110,19 @@ impl Marks {
     }
 
     /// Every mark, oldest first.
+    #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = &Mark> {
         self.marks.iter()
     }
 
     /// How many marks there are.
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.marks.len()
     }
 
     /// Whether there are none.
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.marks.is_empty()
     }
@@ -196,9 +195,11 @@ mod tests {
         assert_eq!(marks.hit(ImageId(1), Point::new(16.0, 7.0), 0.0), None);
         assert_eq!(marks.hit(ImageId(1), Point::new(16.0, 7.0), 2.0), Some(b));
 
-        assert!(marks.set_note(c, "c".into()));
+        marks.set_note(c, "c".into());
         assert_eq!(marks.get(c).unwrap().note, "c");
-        assert!(!marks.set_note(MarkId(9), "x".into()));
+        marks.set_note(MarkId(9), "x".into());
+        assert_eq!(marks.len(), 3);
+        assert!(marks.iter().all(|mark| mark.note != "x"));
 
         assert_eq!(marks.remove(a).unwrap().note, "a");
         assert!(marks.remove(a).is_none());
