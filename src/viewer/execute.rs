@@ -199,9 +199,9 @@ impl IClassFactory_Impl for Factory_Impl {
 /// The command object Explorer gives the selection to and executes.
 #[implement(IExecuteCommand, IObjectWithSelection, IObjectWithSite)]
 struct Command {
-    selection: Mutex<Option<IShellItemArray>>,
+    selection: Mutex<Option<InMta<IShellItemArray>>>,
     /// The folder view's site, when Explorer gives one.
-    site: Mutex<Option<IUnknown>>,
+    site: Mutex<Option<InMta<IUnknown>>>,
     files: Sender<Chosen>,
     released: Sender<()>,
 }
@@ -217,23 +217,41 @@ impl Command {
         self.selection
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+            .as_ref()
+            .map(|items| items.0.clone())
     }
 
     fn site(&self) -> Option<IUnknown> {
         self.site
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+            .as_ref()
+            .map(|site| site.0.clone())
     }
 }
+
+/// An interface the command was given, which it keeps between calls.
+///
+/// `#[implement]` requires the command to be `Send` and `Sync`, and an
+/// interface that is not agile is neither. The command lives only in the
+/// multithreaded apartment: [`serve`] registers its class there, so COM calls
+/// it, and releases it, only on threads in that apartment, and what it is
+/// given is either an object of that apartment or a proxy for it. Either may
+/// be called from any of the apartment's threads.
+struct InMta<T: Interface>(T);
+
+// SAFETY: see `InMta`; the interface is only used on threads of the
+// multithreaded apartment it was given in.
+unsafe impl<T: Interface> Send for InMta<T> {}
+// SAFETY: as for `Send`.
+unsafe impl<T: Interface> Sync for InMta<T> {}
 
 impl IObjectWithSite_Impl for Command_Impl {
     fn SetSite(&self, site: Ref<IUnknown>) -> windows::core::Result<()> {
         *self
             .site
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = site.cloned();
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = site.cloned().map(InMta);
         Ok(())
     }
 
@@ -256,7 +274,7 @@ impl IObjectWithSelection_Impl for Command_Impl {
         *self
             .selection
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = items.cloned();
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = items.cloned().map(InMta);
         Ok(())
     }
 
