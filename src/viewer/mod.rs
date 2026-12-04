@@ -2068,20 +2068,27 @@ mod tests {
     fn a_shown_viewer_follows_the_colour_setting_and_a_headless_one_does_not() {
         let window = Window::create(PixelRect::new(0, 0, 100, 100), "theme").unwrap();
         let (_events, received) = mpsc::channel();
-        let mut light = app(&window, false);
-        light.handle(Input::Theme { dark: false }, Instant::now());
+        // The app starts in the opposite of the system's setting, so following
+        // the setting changes the background.
+        let mut opposite = app(&window, false);
+        opposite.handle(
+            Input::Theme {
+                dark: !theme::apps_dark(),
+            },
+            Instant::now(),
+        );
         let mut viewer = Viewer::new(
             window.hwnd(),
-            light,
+            opposite,
             graphics(&window),
             Worker::spawn(|| {}),
             None,
             Timings::start(),
             received,
         );
-        let light = viewer.app.scene().background;
+        let opposite = viewer.app.scene().background;
         viewer.theme_changed();
-        assert_eq!(viewer.app.scene().background, light);
+        assert_eq!(viewer.app.scene().background, opposite);
         // The frame follows the window's activation.
         viewer.activated(true);
         assert!(viewer.active);
@@ -2101,5 +2108,6 @@ mod tests {
             Instant::now(),
         );
         assert_eq!(viewer.app.scene().background, expected.scene().background);
+        assert_ne!(viewer.app.scene().background, opposite);
     }
 }

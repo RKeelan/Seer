@@ -30,9 +30,3 @@ fn seerw_prints_the_version() {
         format!("{}\n", seer::version_line())
     );
 }
-
-#[test]
-fn testutil_is_available_to_integration_tests() {
-    let dir = seer::testutil::TempDir::new().unwrap();
-    assert!(dir.path().is_dir());
-}

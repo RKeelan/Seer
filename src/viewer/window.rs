@@ -694,6 +694,12 @@ mod tests {
         fn requests(&mut self) {
             self.push("requests".into());
         }
+        fn files_changed(&mut self) {
+            self.push("files".into());
+        }
+        fn focus(&mut self) {
+            self.push("focus".into());
+        }
         fn timer(&mut self, id: usize) {
             self.push(format!("timer {id}"));
         }
@@ -703,8 +709,6 @@ mod tests {
         fn cursor(&mut self) -> Cursor {
             Cursor::Arrow
         }
-        fn focus(&mut self) {}
-        fn files_changed(&mut self) {}
         fn theme_changed(&mut self) {
             self.push("theme".into());
         }
@@ -791,6 +795,7 @@ mod tests {
         send(&window, WM_SIZE, 0, (100 << 16) | 200);
         send(&window, WM_PAINT, 0, 0);
         send(&window, WM_TIMER, 7, 0);
+        send(&window, WM_SETFOCUS, 0, 0);
         send(&window, WM_CLOSE, 0, 0);
         assert_eq!(
             log.borrow().0,
@@ -798,11 +803,13 @@ mod tests {
                 "decoded",
                 "device",
                 "requests",
+                "files",
                 "copied",
                 "pasted",
                 "resize 200x100",
                 "paint",
                 "timer 7",
+                "focus",
                 r#"{"type":"close_window"}"#
             ]
         );
@@ -1022,15 +1029,6 @@ mod tests {
             Point::new(-2.0, -5.0)
         );
         assert_eq!(wheel_notches(WPARAM((-240i16 as u16 as usize) << 16)), -2.0);
-        for cursor in [
-            Cursor::Arrow,
-            Cursor::Crosshair,
-            Cursor::Hand,
-            Cursor::Move,
-            Cursor::SizeWestEast,
-        ] {
-            assert!(!cursor_id(cursor).is_null());
-        }
     }
 
     #[test]

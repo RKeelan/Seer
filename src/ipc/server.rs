@@ -658,9 +658,60 @@ mod tests {
 
     #[test]
     fn the_pipe_admits_only_the_current_user() {
-        let sid = current_user_sid().unwrap();
-        assert!(sid.starts_with("S-1-5-"), "{sid}");
+        use windows::Win32::Foundation::GENERIC_ALL;
+        use windows::Win32::Security::{
+            ACCESS_ALLOWED_ACE, ACL, GetAce, GetSecurityDescriptorControl,
+            GetSecurityDescriptorDacl, PSID, SE_DACL_PROTECTED,
+        };
+        use windows::core::BOOL;
+
+        // The ACE type of an ACCESS_ALLOWED_ACE.
+        const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+
+        // The access list is checked entry by entry rather than as SDDL text,
+        // since SDDL writes some accounts, such as the built-in
+        // Administrator, as an alias instead of a SID.
         let security = CurrentUserOnly::new().unwrap();
-        assert!(!security.descriptor.0.is_null());
+        let (mut control, mut revision) = (0u16, 0u32);
+        // SAFETY: the descriptor is live, and the outputs are locals.
+        unsafe { GetSecurityDescriptorControl(security.descriptor, &mut control, &mut revision) }
+            .unwrap();
+        assert_ne!(
+            control & SE_DACL_PROTECTED.0,
+            0,
+            "the DACL is not protected"
+        );
+
+        let (mut present, mut defaulted) = (BOOL::default(), BOOL::default());
+        let mut dacl: *mut ACL = std::ptr::null_mut();
+        // SAFETY: the descriptor is live, and the outputs are locals.
+        unsafe {
+            GetSecurityDescriptorDacl(security.descriptor, &mut present, &mut dacl, &mut defaulted)
+        }
+        .unwrap();
+        assert!(present.as_bool() && !dacl.is_null());
+        // SAFETY: the DACL points into the descriptor, which outlives it.
+        assert_eq!(unsafe { (*dacl).AceCount }, 1);
+
+        let mut ace = std::ptr::null_mut();
+        // SAFETY: the DACL is valid and has an entry at index 0.
+        unsafe { GetAce(dacl, 0, &mut ace) }.unwrap();
+        // SAFETY: GetAce points `ace` at an entry inside the DACL, which is
+        // an ACCESS_ALLOWED_ACE if its header says so; the header is read
+        // first.
+        let ace = unsafe { &*ace.cast::<ACCESS_ALLOWED_ACE>() };
+        assert_eq!(ace.Header.AceType, ACCESS_ALLOWED_ACE_TYPE);
+        assert_eq!(ace.Mask, GENERIC_ALL.0);
+
+        let sid = PSID(std::ptr::from_ref(&ace.SidStart).cast_mut().cast());
+        let mut text = PWSTR::null();
+        // SAFETY: the SID starts at SidStart, within the entry, and `text`
+        // receives a LocalAlloc'd string that is freed below.
+        unsafe { ConvertSidToStringSidW(sid, &mut text) }.unwrap();
+        // SAFETY: the string is valid and null-terminated.
+        let sid = unsafe { text.to_string() }.unwrap();
+        // SAFETY: the string was allocated with LocalAlloc and is freed only here.
+        unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
+        assert_eq!(sid, current_user_sid().unwrap());
     }
 }
