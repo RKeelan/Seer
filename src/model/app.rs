@@ -582,7 +582,7 @@ fn is_false(value: &bool) -> bool {
 pub const WAITING_TITLE: &str = "Agent waiting for your marks (Ctrl+Enter when done)";
 
 /// What the note field shows while it is empty.
-pub const NOTE_PROMPT: &str = "Note: Enter keeps, Escape discards";
+pub const NOTE_PROMPT: &str = "Add a note (Enter to save, Esc to cancel)";
 
 /// The space between the note field's box and its text, in pixels at 100%
 /// scale.
@@ -679,7 +679,7 @@ pub const SHORTCUTS: [(&str, &str); 18] = [
     ("0", "Fit to window"),
     ("1", "Actual size"),
     ("Drag", "Pan"),
-    ("R, Shift+R", "Turn clockwise, anticlockwise"),
+    ("R, Shift+R", "Rotate clockwise, anticlockwise"),
     (
         "Delete, Ctrl+W",
         "Close the image, or delete the selected mark",
@@ -689,8 +689,8 @@ pub const SHORTCUTS: [(&str, &str); 18] = [
     ("Right-drag, M", "Draw a mark, or toggle mark mode"),
     ("F2", "Edit the selected mark's note"),
     ("Ctrl+Enter", "Finish marking"),
-    ("Shift+click, Ctrl+click", "Pick thumbnails in the strip"),
-    ("G", "Put the picked images in a new group"),
+    ("Shift+click, Ctrl+click", "Select thumbnails"),
+    ("G", "Group the selected images"),
     ("C", "Compare the image's group"),
     ("S", "Switch between compare and split view"),
     ("?, F1", "Show or hide this list"),
@@ -703,13 +703,13 @@ const READOUT_HOLD: Duration = Duration::from_millis(1000);
 /// How long the readout takes to fade out.
 const READOUT_FADE_OUT: Duration = Duration::from_millis(300);
 /// What the readout says when a copy could not be made.
-pub const COPY_FAILED: &str = "Could not copy";
+pub const COPY_FAILED: &str = "Copy failed";
 /// What the readout says when `C` is pressed on an image in no group.
 pub const NOT_IN_A_GROUP: &str = "Not in a group: select thumbnails and press G";
 /// What the readout says when Ctrl+V finds no image on the clipboard.
 pub const NOTHING_TO_PASTE: &str = "No image to paste";
 /// What the readout says when a paste could not be made.
-pub const PASTE_FAILED: &str = "Could not paste";
+pub const PASTE_FAILED: &str = "Paste failed";
 /// The interval between frames of the readout's fade.
 const FRAME: Duration = Duration::from_millis(16);
 /// How far, in pixels at 100% scale, the pointer must move with a button

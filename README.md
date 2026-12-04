@@ -27,7 +27,7 @@ Double-click an image in Explorer, or select several and press Enter, once Seer 
 - However images arrive, they join the one window. Opening an image that is already there selects it. Closing the window forgets the images and their marks.
 - A folder given to `seerw` or `seer open` stands for the images directly in it, in the order Explorer sorts them by name. Subfolders are left out, and so are images added to the folder later.
 - The images either side of the one shown are decoded ahead, so moving to one shows it at once.
-- With more than one image open, a strip of thumbnails runs along the bottom of the window, with each group bracketed under its name. Click a thumbnail to show its image, or point at it for a close button. Shift+click and Ctrl+click pick several, for `G` to group.
+- With more than one image open, a strip of thumbnails runs along the bottom of the window, with each group bracketed under its name. Click a thumbnail to show its image, or point at it for a close button. Shift+click and Ctrl+click select several, for `G` to group.
 - When an open image's file changes, Seer reloads it, keeping the zoom, position, rotation and marks. A deleted file stays open, showing its last image. Seer never stops another program from writing or deleting a file.
 - The window follows Windows' light or dark setting for apps.
 
@@ -53,7 +53,7 @@ Seer reads JPEG, PNG, BMP, TIFF, ICO, JPEG XR, GIF and SVG, plus WebP, HEIC, AVI
 - Drag with the right button: draw a mark, then type its note. Enter keeps the mark and Escape discards it. `M` toggles mark mode, in which the left button draws too.
 - Click a mark or its note: select it. Double-click or F2: edit the note.
 - Ctrl+Enter: finish marking, which answers an agent waiting on `seer marks --wait`. While one waits, a banner says so, and its Done button does the same.
-- `G`: put the picked thumbnails' images, or the shown image, in a new group.
+- `G`: put the selected thumbnails' images, or the shown image, in a new group.
 - `C`: compare the images in the shown image's group side by side, with one shared zoom, pan and rotation. Click a tile to select it.
 - `S`: in compare view, switch between that and a split view of the image and the next in its group, with a divider you can drag.
 
