@@ -30,8 +30,8 @@ use crate::model::geometry::{PixelRect, PixelSize};
 /// screen, so it cannot bound a single animation; this does.
 pub const MAX_ANIMATION_BYTES: u64 = 1 << 30;
 
-/// The shortest delay a frame is shown for as asked; shorter ones, including
-/// none, are shown for [`DEFAULT_DELAY`].
+/// The longest delay that is replaced by [`DEFAULT_DELAY`]; a frame asking for
+/// this or less, including none, is shown for [`DEFAULT_DELAY`] instead.
 const MIN_DELAY: Duration = Duration::from_millis(10);
 
 /// What a frame with too short a delay is shown for.

@@ -369,9 +369,10 @@ extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: L
         WM_CHAR if matches!(wparam.0, 0x0A | 0x0D | 0x1B) => return LRESULT(0),
         _ => {}
     }
-    // SAFETY: NoteField::create stored the class's procedure in the user data
-    // before installing this one, and a WNDPROC is a nullable function
-    // pointer, the same size as the isize it was stored as.
+    // SAFETY: NoteField::create stores the previous procedure in the user
+    // data straight after installing this one, with no message dispatched in
+    // between, and a WNDPROC is a nullable function pointer, the same size as
+    // the isize it was stored as.
     unsafe {
         let previous: WNDPROC = std::mem::transmute(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         CallWindowProcW(previous, hwnd, message, wparam, lparam)

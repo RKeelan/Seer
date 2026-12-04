@@ -196,8 +196,8 @@ pub fn main() -> ExitCode {
 }
 
 /// Runs the command line, program name first, and returns the exit code.
-/// `open` starts `seerw.exe` from beside the running executable when no viewer
-/// is running.
+/// `open` and `paste` start `seerw.exe` from beside the running executable
+/// when no viewer is running.
 pub fn run<I, T>(args: I) -> u8
 where
     I: IntoIterator<Item = T>,
