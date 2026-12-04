@@ -8,45 +8,17 @@ use seer::decode::wic::{self, Content, Decoded};
 use seer::error::ErrorCode;
 use seer::model::app::DecodeTarget;
 use seer::model::geometry::PixelSize;
-use seer::protocol::{LoadState, OpenReply, Reply};
+use seer::protocol::{LoadState, OpenReply};
 use seer::testutil::{
-    GifFrame, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, decode, read_image,
+    BACKGROUND, GifFrame, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, decode,
     write_animated_gif, write_heif,
 };
 
 const SEERW: &str = env!("CARGO_BIN_EXE_seerw");
 const SEER: &str = env!("CARGO_BIN_EXE_seer");
 
-/// The background behind the image, in the dark theme.
-const BACKGROUND: Rgba = Rgba::opaque(0x1A, 0x17, 0x14);
-
 fn viewer(files: &[&Path]) -> HeadlessViewer {
     HeadlessViewer::start(Path::new(SEERW), Path::new(SEER), files).expect("the viewer starts")
-}
-
-fn debug_input(viewer: &HeadlessViewer, event: &str) {
-    let output = viewer.seer(["debug", "input", event]);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-fn screenshot(viewer: &HeadlessViewer, dir: &TempDir, name: &str) -> Pixels {
-    let path = dir.join(name);
-    let _: Reply = viewer.seer_json([Path::new("screenshot"), &path]);
-    read_image(&path).unwrap()
-}
-
-fn near(actual: Rgba, expected: Rgba, tolerance: u8) -> bool {
-    [
-        (actual.r, expected.r),
-        (actual.g, expected.g),
-        (actual.b, expected.b),
-    ]
-    .iter()
-    .all(|(a, e)| a.abs_diff(*e) <= tolerance)
 }
 
 /// Takes screenshots until `done` holds of the colour at the centre, and
@@ -59,7 +31,9 @@ fn watch_centre(
     let deadline = Instant::now() + VIEWER_TIMEOUT;
     let mut seen: Vec<Rgba> = Vec::new();
     for shot in 0.. {
-        let centre = screenshot(viewer, dir, &format!("shot-{shot}.png")).get(64, 48);
+        let centre = viewer
+            .screenshot(&dir.join(format!("shot-{shot}.png")))
+            .get(64, 48);
         if seen.last() != Some(&centre) {
             seen.push(centre);
         }
@@ -82,10 +56,7 @@ fn an_animated_gif_plays_in_the_window() {
     ];
     write_animated_gif(&path, 32, 24, &frames, Some(0)).unwrap();
     let viewer = viewer(&[&path]);
-    debug_input(
-        &viewer,
-        r#"{"type":"resize","size":{"width":128,"height":96}}"#,
-    );
+    viewer.input(&[r#"{"type":"resize","size":{"width":128,"height":96}}"#]);
     let list = viewer.wait_until_loaded(1);
     assert_eq!(list.images[0].size, Some(PixelSize::new(32, 24)));
     assert_eq!(list.images[0].state, LoadState::Loaded);
@@ -110,15 +81,12 @@ fn an_animation_that_plays_once_stops_on_its_last_frame() {
     ];
     write_animated_gif(&path, 32, 24, &frames, None).unwrap();
     let viewer = viewer(&[&path]);
-    debug_input(
-        &viewer,
-        r#"{"type":"resize","size":{"width":128,"height":96}}"#,
-    );
+    viewer.input(&[r#"{"type":"resize","size":{"width":128,"height":96}}"#]);
     viewer.wait_until_loaded(1);
     watch_centre(&viewer, &dir, |seen| seen.last() == Some(&Rgba::GREEN));
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(
-        screenshot(&viewer, &dir, "after.png").get(64, 48),
+        viewer.screenshot(&dir.join("after.png")).get(64, 48),
         Rgba::GREEN
     );
     assert!(viewer.quit().success());
@@ -136,24 +104,21 @@ fn an_svg_stays_sharp_when_zoomed_in() {
     let path = dir.join("split.svg");
     std::fs::write(&path, SPLIT).unwrap();
     let viewer = viewer(&[&path]);
-    debug_input(
-        &viewer,
-        r#"{"type":"resize","size":{"width":128,"height":96}}"#,
-    );
+    viewer.input(&[r#"{"type":"resize","size":{"width":128,"height":96}}"#]);
     let list = viewer.wait_until_loaded(1);
     assert_eq!(list.images[0].size, Some(PixelSize::new(20, 20)));
     assert_eq!(list.images[0].state, LoadState::Loaded);
 
     // At 100% the image sits in the middle, from x = 54 to 74.
-    let shot = screenshot(&viewer, &dir, "fit.png");
+    let shot = viewer.screenshot(&dir.join("fit.png"));
     assert_eq!(shot.get(40, 48), BACKGROUND);
     assert!(
-        near(shot.get(58, 48), Rgba::RED, 2),
+        shot.get(58, 48).near(Rgba::RED, 2),
         "{:?}",
         shot.get(58, 48)
     );
     assert!(
-        near(shot.get(70, 48), Rgba::BLUE, 2),
+        shot.get(70, 48).near(Rgba::BLUE, 2),
         "{:?}",
         shot.get(70, 48)
     );
@@ -161,21 +126,18 @@ fn an_svg_stays_sharp_when_zoomed_in() {
     // At 800% about the centre, the image spans x = -16 to 144, and the
     // edge at 10.5 falls at x = 68. A bitmap of 20 pixels would show a
     // blended pixel 8 wide there; the document is drawn sharp.
-    debug_input(
-        &viewer,
-        r#"{"type":"pinch","at":{"x":64,"y":48},"scale":8}"#,
-    );
+    viewer.input(&[r#"{"type":"pinch","at":{"x":64,"y":48},"scale":8}"#]);
     assert_eq!(viewer.list().view.unwrap().zoom, 8.0);
-    let shot = screenshot(&viewer, &dir, "zoomed.png");
+    let shot = viewer.screenshot(&dir.join("zoomed.png"));
     // The zoom readout covers the middle of so small a window, so look
     // above it.
     assert!(
-        near(shot.get(67, 10), Rgba::RED, 2),
+        shot.get(67, 10).near(Rgba::RED, 2),
         "{:?}",
         shot.get(67, 10)
     );
     assert!(
-        near(shot.get(68, 10), Rgba::BLUE, 2),
+        shot.get(68, 10).near(Rgba::BLUE, 2),
         "{:?}",
         shot.get(68, 10)
     );
@@ -257,12 +219,12 @@ fn decode_or_name_the_codec(path: &Path, codec: &str, tolerance: u8) {
     assert_eq!(decoded.content, Content::Still);
     let (left, right) = halves(&decoded);
     assert!(
-        near(left, Rgba::RED, tolerance),
+        left.near(Rgba::RED, tolerance),
         "{}: {left:?}",
         path.display()
     );
     assert!(
-        near(right, Rgba::BLUE, tolerance),
+        right.near(Rgba::BLUE, tolerance),
         "{}: {right:?}",
         path.display()
     );

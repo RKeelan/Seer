@@ -41,7 +41,9 @@ use seer::ipc::instance::InstanceName;
 use seer::model::app::DecodeTarget;
 use seer::model::geometry::PixelSize;
 use seer::protocol::{Reply, Timings};
-use seer::testutil::{Format, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, unique_instance, write_image};
+use seer::testutil::{
+    Format, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, built_exe, unique_instance, write_image,
+};
 use seer::viewer::timing::process_age_ms;
 
 const WIDTH: u32 = 4000;
@@ -83,7 +85,7 @@ fn run() -> Result<(), String> {
         }
     }
 
-    let seerw = release_exe("seerw.exe")?;
+    let seerw = built_exe("seerw.exe")?;
     let dir = TempDir::new().map_err(|error| error.to_string())?;
     let image = dir.join("photo.jpg");
     write_image(&image, &photo(), Format::Jpeg).map_err(|error| error.to_string())?;
@@ -102,7 +104,7 @@ fn run() -> Result<(), String> {
     decode_times(&image)?;
 
     if open {
-        let seer = release_exe("seer.exe")?;
+        let seer = built_exe("seer.exe")?;
         open_latency(&seerw, &seer, &dir, &image, runs, headless)
     } else {
         cold_start(&seerw, &image, runs, headless)
@@ -179,7 +181,7 @@ fn open_latency(
     headless: bool,
 ) -> Result<(), String> {
     let viewer = Viewer::start(seerw, seer, image, headless)?;
-    viewer.wait_for(|timings| phase(timings, "first_present").is_some())?;
+    viewer.wait_for(|timings| timings.phase("first_present").is_some())?;
 
     let mut presents = Vec::new();
     let mut handled = Vec::new();
@@ -198,15 +200,19 @@ fn open_latency(
             ));
         }
         let timings = viewer.wait_for(|timings| {
-            phase(timings, "navigation_presented").is_some_and(|ms| ms >= started)
+            timings
+                .phase("navigation_presented")
+                .is_some_and(|ms| ms >= started)
         })?;
-        let presented = phase(&timings, "navigation_presented").unwrap_or(started) - started;
-        let navigated =
-            phase(&timings, "navigated").ok_or("the viewer reported no navigated")? - started;
+        let presented = timings.phase("navigation_presented").unwrap_or(started) - started;
+        let navigated = timings
+            .phase("navigated")
+            .ok_or("the viewer reported no navigated")?
+            - started;
         println!("run {run:>2}: {presented:6.1} ms");
         presents.push(presented);
         handled.push(navigated);
-        if let Some(ms) = phase(&timings, "navigation_decoded") {
+        if let Some(ms) = timings.phase("navigation_decoded") {
             decoded.push(ms - started);
         }
     }
@@ -224,15 +230,6 @@ fn open_latency(
     }
     println!("  {:6.1}  navigation_presented", median(&mut presents));
     Ok(())
-}
-
-/// The time of the phase called `name`, if it was reached.
-fn phase(timings: &Timings, name: &str) -> Option<f64> {
-    timings
-        .phases
-        .iter()
-        .find(|phase| phase.name == name)
-        .map(|phase| phase.ms)
 }
 
 /// A viewer on an instance of its own, driven with `seer` and ended with
@@ -358,24 +355,6 @@ fn decode_times(image: &Path) -> Result<(), String> {
         println!("{name} decode alone: median {:.1} ms", median(&mut times));
     }
     Ok(())
-}
-
-/// The release build of `name`, beside the directory this example runs from.
-fn release_exe(name: &str) -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let path = exe
-        .parent()
-        .and_then(|examples| examples.parent())
-        .map(|dir| dir.join(name))
-        .ok_or("cannot find the build directory")?;
-    if path.exists() {
-        Ok(path)
-    } else {
-        Err(format!(
-            "{} does not exist; run `cargo build --release` first",
-            path.display()
-        ))
-    }
 }
 
 /// A 12-megapixel image with smooth gradients and fine texture, so the JPEG

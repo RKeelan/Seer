@@ -19,20 +19,16 @@ use windows::Win32::Foundation::{
     E_FAIL, GENERIC_READ, GENERIC_WRITE, VARIANT_FALSE, VARIANT_TRUE,
 };
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_ContainerFormatBmp, GUID_ContainerFormatGif,
-    GUID_ContainerFormatHeif, GUID_ContainerFormatJpeg, GUID_ContainerFormatPng,
-    GUID_ContainerFormatTiff, GUID_WICPixelFormat8bppIndexed, GUID_WICPixelFormat24bppBGR,
-    GUID_WICPixelFormat32bppBGR, GUID_WICPixelFormat32bppBGRA, IWICImagingFactory, IWICPalette,
-    WICBitmapDitherTypeNone, WICBitmapEncoderNoCache, WICBitmapPaletteTypeCustom,
-    WICDecodeMetadataCacheOnDemand,
+    GUID_ContainerFormatBmp, GUID_ContainerFormatGif, GUID_ContainerFormatHeif,
+    GUID_ContainerFormatJpeg, GUID_ContainerFormatPng, GUID_ContainerFormatTiff,
+    GUID_WICPixelFormat8bppIndexed, GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat32bppBGR,
+    GUID_WICPixelFormat32bppBGRA, IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone,
+    WICBitmapEncoderNoCache, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::StructuredStorage::{
     CAUB, IPropertyBag2, PROPVARIANT, PropVariantClear,
 };
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemAlloc,
-    CoTaskMemFree,
-};
+use windows::Win32::System::Com::{CoTaskMemAlloc, CoTaskMemFree};
 use windows::Win32::System::Variant::{VT_BOOL, VT_UI1, VT_UI2, VT_VECTOR};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
@@ -40,12 +36,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{GUID, HSTRING, w};
 
-use crate::decode::wic::{Decoded, Decoder};
+use crate::decode::wic::{Decoded, Decoder, wic_factory};
 use crate::error::{Error, Result};
 use crate::ipc::client;
 use crate::ipc::instance::InstanceName;
 use crate::model::app::DecodeTarget;
-use crate::protocol::{ListReply, LoadState};
+use crate::protocol::{ListReply, LoadState, Reply};
 
 /// A colour with straight (not premultiplied) alpha.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -76,7 +72,28 @@ impl Rgba {
     pub const fn opaque(r: u8, g: u8, b: u8) -> Self {
         Rgba { r, g, b, a: 255 }
     }
+
+    /// Whether every channel of `self` is within `tolerance` of `other`'s.
+    pub fn near(self, other: Rgba, tolerance: u8) -> bool {
+        [
+            (self.r, other.r),
+            (self.g, other.g),
+            (self.b, other.b),
+            (self.a, other.a),
+        ]
+        .iter()
+        .all(|(a, b)| a.abs_diff(*b) <= tolerance)
+    }
 }
+
+/// The dark theme's accent, which outlines the selected thumbnail and tile.
+pub const ACCENT: Rgba = Rgba::opaque(0x8F, 0xC4, 0xA3);
+
+/// The dark theme's background behind the image.
+pub const BACKGROUND: Rgba = Rgba::opaque(0x1A, 0x17, 0x14);
+
+/// Ctrl+C, as a `seer debug input` event.
+pub const CTRL_C: &str = r#"{"type":"key","key":"c","ctrl":true}"#;
 
 /// An image in memory: rows top to bottom, each pixel four bytes in the
 /// order blue, green, red, alpha, with straight alpha. This is WIC's
@@ -255,7 +272,7 @@ impl Format {
 /// Writes `pixels` to `path` in `format`. JPEG and BMP drop alpha. GIF
 /// accepts only opaque images of 256 colours or fewer.
 pub fn write_image(path: &Path, pixels: &Pixels, format: Format) -> Result<()> {
-    let factory = factory()?;
+    let factory = wic_factory()?;
     let width = pixels.width;
     match format {
         Format::Png | Format::Tiff => encode(
@@ -324,7 +341,7 @@ pub fn write_jpeg_with_orientation(path: &Path, pixels: &Pixels, orientation: u1
     }
     let bgr = without_alpha(pixels);
     encode(
-        &factory()?,
+        &wic_factory()?,
         path,
         Format::Jpeg,
         Frame {
@@ -343,7 +360,7 @@ pub fn write_jpeg_with_orientation(path: &Path, pixels: &Pixels, orientation: u1
 /// extensions. Fails where they are not installed.
 pub fn write_heif(path: &Path, pixels: &Pixels) -> Result<()> {
     encode_as(
-        &factory()?,
+        &wic_factory()?,
         path,
         GUID_ContainerFormatHeif,
         "HEIF",
@@ -400,7 +417,7 @@ pub fn write_animated_gif(
     frames: &[GifFrame],
     loop_count: Option<u16>,
 ) -> Result<()> {
-    let factory = factory()?;
+    let factory = wic_factory()?;
     // SAFETY: CreateStream has no arguments.
     let stream = unsafe { factory.CreateStream() }?;
     // SAFETY: the path outlives the call.
@@ -484,7 +501,7 @@ pub fn write_animated_gif(
 /// Reads the first frame of an image file as stored, ignoring any EXIF
 /// orientation.
 pub fn read_image(path: &Path) -> Result<Pixels> {
-    let factory = factory()?;
+    let factory = wic_factory()?;
     // SAFETY: the path outlives the call, and the other arguments are plain
     // values.
     let decoder = unsafe {
@@ -550,6 +567,55 @@ pub fn retry<T, E>(
     }
 }
 
+/// Polls until `done`, panicking after [`VIEWER_TIMEOUT`].
+pub fn wait_until(done: impl Fn() -> bool) {
+    let deadline = Instant::now() + VIEWER_TIMEOUT;
+    while !done() {
+        assert!(Instant::now() < deadline, "gave up waiting");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Writes `name` in `dir`, a 64 × 48 PNG of one colour, and returns its path.
+pub fn solid(dir: &Path, name: &str, colour: Rgba) -> PathBuf {
+    let path = dir.join(name);
+    write_image(&path, &Pixels::solid(64, 48, colour), Format::Png).expect("the image is written");
+    path
+}
+
+/// `paths` in their long form. The shell gives each path in its long form,
+/// where a temporary directory may be named in its short (8.3) form.
+pub fn canonical<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
+    paths
+        .into_iter()
+        .map(|path| std::fs::canonicalize(path).expect("the path exists"))
+        .collect()
+}
+
+/// `name`, such as `seerw.exe`, in the target directory that holds the
+/// running example's directory, as `cargo build` left it.
+pub fn built_exe(name: &str) -> std::result::Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let path = exe
+        .parent()
+        .and_then(|examples| examples.parent())
+        .map(|dir| dir.join(name))
+        .ok_or("cannot find the build directory")?;
+    if path.exists() {
+        Ok(path)
+    } else {
+        let build = if cfg!(debug_assertions) {
+            "cargo build"
+        } else {
+            "cargo build --release"
+        };
+        Err(format!(
+            "{} does not exist; run `{build}` first",
+            path.display()
+        ))
+    }
+}
+
 /// A directory under the system's temporary directory, removed with its
 /// contents when dropped.
 #[derive(Debug)]
@@ -582,18 +648,10 @@ impl Drop for TempDir {
     }
 }
 
-/// Joins this thread to the multithreaded apartment, if it is in none.
-pub fn init_com() {
-    // SAFETY: initialising COM on this thread has no preconditions. It reports
-    // S_FALSE or RPC_E_CHANGED_MODE when COM is already initialised here, and
-    // either way COM is usable, so the result is ignored.
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-}
-
 /// A shell item array of `paths`, in order, as Explorer hands a selection to
 /// a verb. A path may also be a shell namespace name such as `::{CLSID}`.
 pub fn shell_items(paths: &[PathBuf]) -> Result<IShellItemArray> {
-    init_com();
+    crate::init_com();
     let mut lists: Vec<*mut ITEMIDLIST> = Vec::new();
     let mut parsed = Ok(());
     for path in paths {
@@ -716,7 +774,31 @@ impl HeadlessViewer {
     /// What the viewer has written to its log so far, or an empty string if
     /// it has written nothing.
     pub fn log(&self) -> String {
-        std::fs::read_to_string(self.logs.join("seerw.log")).unwrap_or_default()
+        std::fs::read_to_string(self.logs.join(crate::viewer::log::FILE_NAME)).unwrap_or_default()
+    }
+
+    /// Runs `seer debug input` with `events`, given as JSON, and checks that
+    /// it succeeded.
+    pub fn input(&self, events: &[&str]) {
+        let mut args = vec!["debug", "input"];
+        args.extend(events);
+        let output = self.seer(&args);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// Runs `seer screenshot` to write `path`, checks that it succeeded, and
+    /// reads the PNG back.
+    pub fn screenshot(&self, path: &Path) -> Pixels {
+        let reply: Reply = self.seer_json([Path::new("screenshot"), path]);
+        let Reply::Screenshot { path: written, .. } = reply else {
+            panic!("not a screenshot: {reply:?}");
+        };
+        assert_eq!(written, path);
+        read_image(path).expect("the screenshot is a PNG")
     }
 
     /// The viewer's instance name.
@@ -832,12 +914,6 @@ struct Frame<'a> {
     bytes: &'a [u8],
     palette: Option<&'a IWICPalette>,
     orientation: Option<u16>,
-}
-
-fn factory() -> Result<IWICImagingFactory> {
-    init_com();
-    // SAFETY: the class id is a constant and no outer object is given.
-    Ok(unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }?)
 }
 
 fn encode(factory: &IWICImagingFactory, path: &Path, format: Format, frame: Frame) -> Result<()> {
@@ -1117,7 +1193,7 @@ mod tests {
     }
 
     fn read_orientation(path: &Path) -> u16 {
-        let factory = factory().unwrap();
+        let factory = wic_factory().unwrap();
         // SAFETY: as in read_image.
         let decoder = unsafe {
             factory.CreateDecoderFromFilename(

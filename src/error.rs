@@ -6,6 +6,7 @@
 //! protocol and the command line's JSON output use it directly.
 
 use std::fmt;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -105,6 +106,14 @@ impl Error {
     /// An [`ErrorCode::Usage`] error.
     pub fn usage(message: impl Into<String>) -> Self {
         Error::new(ErrorCode::Usage, message)
+    }
+
+    /// The usage error for a caption given to `path`, a folder.
+    pub fn folder_caption(path: &Path) -> Self {
+        Error::usage(format!(
+            "{} is a folder, which cannot have a caption",
+            path.display()
+        ))
     }
 
     /// The exit code `seer.exe` returns for this error.

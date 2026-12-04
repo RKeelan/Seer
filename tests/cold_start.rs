@@ -16,22 +16,14 @@ fn start_headless(files: &[&Path]) -> Output {
         .expect("run seerw")
 }
 
-fn phases(output: &Output) -> Vec<(String, f64)> {
-    let timings: Timings =
-        serde_json::from_slice(&output.stdout).expect("the timings are printed as JSON");
-    timings
-        .phases
-        .into_iter()
-        .map(|phase| (phase.name, phase.ms))
-        .collect()
+fn timings(output: &Output) -> Timings {
+    serde_json::from_slice(&output.stdout).expect("the timings are printed as JSON")
 }
 
-fn ms(phases: &[(String, f64)], name: &str) -> f64 {
-    phases
-        .iter()
-        .find(|(phase, _)| phase == name)
-        .unwrap_or_else(|| panic!("no {name} phase in {phases:?}"))
-        .1
+fn ms(timings: &Timings, name: &str) -> f64 {
+    timings
+        .phase(name)
+        .unwrap_or_else(|| panic!("no {name} phase in {timings:?}"))
 }
 
 #[test]
@@ -46,14 +38,19 @@ fn the_first_frame_is_presented_and_timed() {
         "seerw exited with {}",
         output.status
     );
-    let phases = phases(&output);
-    let main = ms(&phases, "main");
+    let timings = timings(&output);
+    let main = ms(&timings, "main");
     assert!(main > 0.0);
-    assert!(ms(&phases, "preview_decoded") > main);
-    assert!(ms(&phases, "first_present") > ms(&phases, "preview_decoded"));
-    assert!(ms(&phases, "first_present") > ms(&phases, "warp_device_created"));
-    assert!(phases.iter().all(|(name, _)| name != "shown"));
-    assert!(phases.windows(2).all(|pair| pair[0].1 <= pair[1].1));
+    assert!(ms(&timings, "preview_decoded") > main);
+    assert!(ms(&timings, "first_present") > ms(&timings, "preview_decoded"));
+    assert!(ms(&timings, "first_present") > ms(&timings, "warp_device_created"));
+    assert!(timings.phase("shown").is_none());
+    assert!(
+        timings
+            .phases
+            .windows(2)
+            .all(|pair| pair[0].ms <= pair[1].ms)
+    );
 }
 
 #[test]
@@ -61,16 +58,16 @@ fn a_file_that_cannot_be_shown_sets_the_exit_code() {
     let dir = TempDir::new().unwrap();
     let output = start_headless(&[&dir.join("absent.png")]);
     assert_eq!(output.status.code(), Some(4));
-    ms(&phases(&output), "first_present");
+    ms(&timings(&output), "first_present");
 }
 
 #[test]
 fn with_no_file_the_window_is_empty() {
     let output = start_headless(&[]);
     assert!(output.status.success());
-    let phases = phases(&output);
-    ms(&phases, "first_present");
-    assert!(phases.iter().all(|(name, _)| name != "preview_decoded"));
+    let timings = timings(&output);
+    ms(&timings, "first_present");
+    assert!(timings.phase("preview_decoded").is_none());
 }
 
 #[test]

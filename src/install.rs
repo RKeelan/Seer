@@ -43,8 +43,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    IPersistFile,
+    CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile,
 };
 use windows::Win32::UI::Shell::{
     FOLDERID_Programs, IShellLinkW, KF_FLAG_DEFAULT, SHCNE_ASSOCCHANGED, SHCNF_IDLIST,
@@ -56,14 +55,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, Interface, w};
 
 use crate::error::{Error, Result};
+use crate::ipc::client;
 use crate::registry::{self, Key, Value};
 use crate::viewer::execute::{CLSID, registry_form};
 
-/// The executables that are installed.
-pub const EXECUTABLES: [&str; 2] = ["seer.exe", "seerw.exe"];
-
-/// The executable file associations open.
-pub const VIEWER: &str = "seerw.exe";
+/// The executables that are installed. File associations open the viewer,
+/// [`client::VIEWER_EXECUTABLE`].
+pub const EXECUTABLES: [&str; 2] = ["seer.exe", client::VIEWER_EXECUTABLE];
 
 /// The name Seer registers itself under.
 const APPLICATION: &str = "Seer";
@@ -174,10 +172,9 @@ impl Target {
     /// `%LOCALAPPDATA%\Programs\Seer.old` beside it as the trash, and the
     /// user's Start menu programs folder.
     pub fn for_user() -> Result<Target> {
-        let local = std::env::var_os("LOCALAPPDATA")
-            .filter(|local| !local.is_empty())
-            .ok_or_else(|| Error::unexpected("LOCALAPPDATA is not set"))?;
-        let programs = PathBuf::from(local).join("Programs");
+        let programs = crate::local_app_data()
+            .ok_or_else(|| Error::unexpected("LOCALAPPDATA is not set"))?
+            .join("Programs");
         Ok(Target {
             software: "Software".to_owned(),
             environment: "Environment".to_owned(),
@@ -197,7 +194,11 @@ impl Target {
     }
 
     fn application(&self) -> String {
-        format!(r"{}\Applications\{VIEWER}", self.classes())
+        format!(
+            r"{}\Applications\{}",
+            self.classes(),
+            client::VIEWER_EXECUTABLE
+        )
     }
 
     fn capabilities(&self) -> String {
@@ -220,7 +221,7 @@ impl Target {
     }
 
     fn viewer(&self) -> PathBuf {
-        self.directory.join(VIEWER)
+        self.directory.join(client::VIEWER_EXECUTABLE)
     }
 }
 
@@ -386,10 +387,7 @@ fn start_menu_programs() -> Result<PathBuf> {
 /// Initialises COM on this thread, if it is not already, and creates a shell
 /// link object.
 fn shell_link() -> Result<IShellLinkW> {
-    // SAFETY: initialising COM has no preconditions. It reports S_FALSE or
-    // RPC_E_CHANGED_MODE when COM is already initialised on this thread, and
-    // COM is usable either way, so the result is ignored.
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    crate::init_com();
     // SAFETY: the class id is a constant and no outer object is given.
     Ok(unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }?)
 }
@@ -861,7 +859,7 @@ mod tests {
         ));
         expected.sort();
         assert_eq!(sandbox.root.dump(), expected);
-        let viewer = fs::canonicalize(target.directory.join(VIEWER)).unwrap();
+        let viewer = fs::canonicalize(target.directory.join(client::VIEWER_EXECUTABLE)).unwrap();
         let shortcut = target.shortcuts.join("Seer.lnk");
         assert_eq!(target.shortcut(), shortcut);
         let expected_shortcut = (viewer.clone(), viewer, 0, "Image viewer".to_owned());

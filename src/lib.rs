@@ -19,12 +19,32 @@ pub mod render;
 pub mod testutil;
 pub mod viewer;
 
+use std::path::PathBuf;
+
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
 pub use error::{Error, ErrorCode, Result};
 
 /// The program's name and version, as shown by `seer --version` and
 /// `seerw --version`.
 pub fn version_line() -> String {
     format!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+}
+
+/// Joins this thread to COM's multithreaded apartment, if it is in no
+/// apartment yet.
+pub fn init_com() {
+    // SAFETY: initialising COM has no preconditions. It reports S_FALSE or
+    // RPC_E_CHANGED_MODE when COM is already initialised on this thread, and
+    // COM is usable either way, so the result is ignored.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+}
+
+/// `%LOCALAPPDATA%`, or `None` if it is not set or is empty.
+pub(crate) fn local_app_data() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .filter(|local| !local.is_empty())
+        .map(PathBuf::from)
 }
 
 #[cfg(test)]

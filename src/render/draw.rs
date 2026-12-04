@@ -266,7 +266,8 @@ fn colour(c: Colour) -> D2D1_COLOR_F {
     }
 }
 
-fn rect(r: Rect) -> D2D_RECT_F {
+/// `r` as a Direct2D rectangle.
+pub(super) fn rect(r: Rect) -> D2D_RECT_F {
     D2D_RECT_F {
         left: r.x as f32,
         top: r.y as f32,

@@ -1326,7 +1326,7 @@ impl App {
         let Some((pane, frame)) = pane.and_then(|pane| self.frame(&pane).map(|f| (pane, f))) else {
             return;
         };
-        let at = at.unwrap_or_else(|| middle(pane.viewport));
+        let at = at.unwrap_or_else(|| pane.viewport.centre());
         let before = self.view(pane.image).zoom(frame);
         change(self.view_mut(pane.image), frame, at);
         if self.view(pane.image).zoom(frame) != before {
@@ -1971,10 +1971,7 @@ impl App {
                     expanded.push((index, file));
                     continue;
                 }
-                Some(_) if file.caption.is_some() => Err(Error::usage(format!(
-                    "{} is a folder, which cannot have a caption",
-                    file.path.display()
-                ))),
+                Some(_) if file.caption.is_some() => Err(Error::folder_caption(&file.path)),
                 Some(Ok(images)) if images.is_empty() => Err(Error::new(
                     ErrorCode::NoImages,
                     format!("{} has no images Seer reads", file.path.display()),
@@ -2978,7 +2975,7 @@ impl App {
                         current,
                         ..
                     },
-                ) if image == pane.image => Some(between(start, current)),
+                ) if image == pane.image => Some(Rect::spanning(start, current)),
                 _ => None,
             };
             if let Some(rect) = pending.and_then(|rect| intersect(rect, pane.clip)) {
@@ -3024,18 +3021,8 @@ fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
-fn middle(rect: Rect) -> Point {
-    Point::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
-}
-
 fn distance(a: Point, b: Point) -> f64 {
     (a.x - b.x).hypot(a.y - b.y)
-}
-
-fn between(a: Point, b: Point) -> Rect {
-    let left = a.x.min(b.x);
-    let top = a.y.min(b.y);
-    Rect::new(left, top, a.x.max(b.x) - left, a.y.max(b.y) - top)
 }
 
 /// Draws a rectangle's outline as four lines, keeping only what lies inside
@@ -3222,6 +3209,31 @@ mod session_tests {
         next_request: u64,
     }
 
+    /// A request to open `paths` into `group`, the first of them captioned
+    /// with `captions` in order, selecting the file at `select`.
+    fn open_request(
+        paths: &[&str],
+        group: Option<&str>,
+        captions: &[&str],
+        compare: bool,
+        select: Option<usize>,
+    ) -> Request {
+        Request::Open {
+            files: paths
+                .iter()
+                .enumerate()
+                .map(|(index, path)| OpenFile {
+                    path: PathBuf::from(path),
+                    caption: captions.get(index).map(|caption| caption.to_string()),
+                })
+                .collect(),
+            group: group.map(str::to_string),
+            compare,
+            activate: false,
+            select,
+        }
+    }
+
     impl Session {
         fn new() -> Self {
             Session::with(Config {
@@ -3276,19 +3288,7 @@ mod session_tests {
             group: Option<&str>,
             compare: bool,
         ) -> (OpenReply, Vec<Effect>) {
-            let (id, effects) = self.request(Request::Open {
-                files: paths
-                    .iter()
-                    .map(|path| OpenFile {
-                        path: PathBuf::from(path),
-                        caption: None,
-                    })
-                    .collect(),
-                group: group.map(str::to_string),
-                compare,
-                activate: false,
-                select: None,
-            });
+            let (id, effects) = self.request(open_request(paths, group, &[], compare, None));
             match reply(&effects, id) {
                 Some(Ok(Reply::Opened(opened))) => (opened, effects),
                 other => panic!("{other:?}"),
@@ -3297,6 +3297,41 @@ mod session_tests {
 
         fn open(&mut self, paths: &[&str]) -> OpenReply {
             self.open_with(paths, None, false).0
+        }
+
+        /// The readout's text and opacity, if it shows: white text over a
+        /// translucent black box of its own.
+        fn readout(&self) -> Option<(String, f32)> {
+            let scene = self.app.scene();
+            scene.items.windows(2).find_map(|pair| match pair {
+                [
+                    Item::FillRect {
+                        rect: under,
+                        colour: box_colour,
+                    },
+                    Item::Text {
+                        text, rect, colour, ..
+                    },
+                ] if under == rect
+                    && *colour == WHITE.with_alpha(colour.a)
+                    && *box_colour == BLACK.with_alpha(0.6 * colour.a) =>
+                {
+                    Some((text.clone(), colour.a))
+                }
+                _ => None,
+            })
+        }
+
+        /// The readout's text, if it shows.
+        fn readout_text(&self) -> Option<String> {
+            self.readout().map(|(text, _)| text)
+        }
+
+        /// Where `image`'s thumbnail is in the strip.
+        fn cell(&self, image: u32) -> Rect {
+            let layout = self.app.strip_layout().expect("a strip");
+            let cell = layout.cells.iter().find(|c| c.image == ImageId(image));
+            cell.expect("a thumbnail").rect
         }
 
         fn decode(&mut self, image: u32, width: u32, height: u32) -> Vec<Effect> {
@@ -3603,16 +3638,12 @@ mod session_tests {
         assert_eq!(session.list().images[0].state, LoadState::Loading);
         assert!(session.list().view.is_none());
 
-        let (id, effects) = session.request(Request::Open {
-            files: vec![OpenFile {
-                path: r"C:\b.png".into(),
-                caption: Some("after".into()),
-            }],
-            group: None,
-            compare: false,
-            activate: true,
-            select: None,
-        });
+        let mut open = open_request(&[r"C:\b.png"], None, &["after"], false, None);
+        let Request::Open { activate, .. } = &mut open else {
+            unreachable!()
+        };
+        *activate = true;
+        let (id, effects) = session.request(open);
         assert!(effects.contains(&Effect::Activate));
         assert!(reply(&effects, id).unwrap().is_ok());
         assert_eq!(session.list().images[1].caption.as_deref(), Some("after"));
@@ -3668,19 +3699,7 @@ mod session_tests {
     #[test]
     fn opening_selects_the_file_asked_for() {
         let mut session = Session::new();
-        let open = |paths: &[&str], select| Request::Open {
-            files: paths
-                .iter()
-                .map(|path| OpenFile {
-                    path: PathBuf::from(path),
-                    caption: None,
-                })
-                .collect(),
-            group: None,
-            compare: false,
-            activate: false,
-            select,
-        };
+        let open = |paths: &[&str], select| open_request(paths, None, &[], false, select);
         session.request(open(&[r"C:\01.png", r"C:\02.png", r"C:\03.png"], Some(1)));
         assert_eq!(session.selected(), Some(2));
 
@@ -3726,22 +3745,13 @@ mod session_tests {
         assert_eq!(session.selected(), Some(opened.images[0].id.0));
 
         // The folder's first image is selected when the folder is asked for.
-        session.request(Request::Open {
-            files: vec![
-                OpenFile {
-                    path: r"C:\c.png".into(),
-                    caption: None,
-                },
-                OpenFile {
-                    path: r"C:\other\folder".into(),
-                    caption: None,
-                },
-            ],
-            group: None,
-            compare: false,
-            activate: false,
-            select: Some(1),
-        });
+        session.request(open_request(
+            &[r"C:\c.png", r"C:\other\folder"],
+            None,
+            &[],
+            false,
+            Some(1),
+        ));
         let list = session.list();
         let selected = list
             .images
@@ -3772,16 +3782,8 @@ mod session_tests {
         assert!(effects.contains(&Effect::FlashTaskbar));
 
         // A caption cannot say which of a folder's images it belongs to.
-        let (id, effects) = session.request(Request::Open {
-            files: vec![OpenFile {
-                path: r"C:\folder".into(),
-                caption: Some("all".into()),
-            }],
-            group: None,
-            compare: false,
-            activate: false,
-            select: None,
-        });
+        let (id, effects) =
+            session.request(open_request(&[r"C:\folder"], None, &["all"], false, None));
         let Some(Ok(Reply::Opened(opened))) = reply(&effects, id) else {
             panic!("an open reply");
         };
@@ -4169,16 +4171,13 @@ mod session_tests {
     #[test]
     fn the_title_shows_name_size_and_caption_and_changes_only_when_needed() {
         let mut session = Session::new();
-        session.request(Request::Open {
-            files: vec![OpenFile {
-                path: r"C:\shots\after.png".into(),
-                caption: Some("after the fix".into()),
-            }],
-            group: None,
-            compare: false,
-            activate: false,
-            select: None,
-        });
+        session.request(open_request(
+            &[r"C:\shots\after.png"],
+            None,
+            &["after the fix"],
+            false,
+            None,
+        ));
         let effects = session.decode(1, 640, 480);
         assert_eq!(
             title(&effects),
@@ -4673,29 +4672,16 @@ mod session_tests {
     #[test]
     fn the_zoom_readout_fades_in_and_out() {
         let mut session = three_images();
-        let readout = |session: &Session| {
-            session
-                .app
-                .scene()
-                .items
-                .iter()
-                .find_map(|item| match item {
-                    Item::Text { text, colour, .. } if text.ends_with('%') => {
-                        Some((text.clone(), colour.a))
-                    }
-                    _ => None,
-                })
-        };
-        assert_eq!(readout(&session), None);
+        assert_eq!(session.readout(), None);
         let effects = session.key(Key::Char('1'));
         assert!(effects.contains(&Effect::WakeAfter { ms: 16 }));
-        assert_eq!(readout(&session), Some(("100%".to_string(), 0.0)));
+        assert_eq!(session.readout(), Some(("100%".to_string(), 0.0)));
 
         session.wait(500);
         let effects = session.send(Input::Tick);
         assert!(effects.contains(&Effect::Redraw));
         assert!(effects.contains(&Effect::WakeAfter { ms: 500 }));
-        assert_eq!(readout(&session), Some(("100%".to_string(), 1.0)));
+        assert_eq!(session.readout(), Some(("100%".to_string(), 1.0)));
         // Nothing needs a wake-up sooner than the one pending.
         session.wait(100);
         let effects = session.send(Input::Theme { dark: false });
@@ -4707,13 +4693,13 @@ mod session_tests {
         // A second zoom starts the readout again.
         let effects = session.key(Key::Plus);
         assert!(effects.contains(&Effect::WakeAfter { ms: 16 }));
-        assert_eq!(readout(&session), Some(("125%".to_string(), 0.0)));
+        assert_eq!(session.readout(), Some(("125%".to_string(), 0.0)));
 
         session.wait(1150);
         let effects = session.send(Input::Tick);
         assert!(effects.contains(&Effect::Redraw));
         assert!(effects.contains(&Effect::WakeAfter { ms: 16 }));
-        let (_, alpha) = readout(&session).unwrap();
+        let (_, alpha) = session.readout().unwrap();
         assert!((alpha - 0.5).abs() < 1e-3, "{alpha}");
 
         session.wait(200);
@@ -4724,7 +4710,7 @@ mod session_tests {
                 .iter()
                 .any(|effect| matches!(effect, Effect::WakeAfter { .. }))
         );
-        assert_eq!(readout(&session), None);
+        assert_eq!(session.readout(), None);
         assert!(session.app.zoom_changed.is_none());
 
         // Fitting an image already fitted does not show the readout again.
@@ -4796,9 +4782,7 @@ mod session_tests {
             r"C:\shots\four.png",
         ]);
         let click = |session: &mut Session, image: u32, modifiers: Modifiers| {
-            let layout = session.app.strip_layout().expect("a strip");
-            let cell = layout.cells.iter().find(|c| c.image == ImageId(image));
-            let rect = cell.expect("a thumbnail").rect;
+            let rect = session.cell(image);
             session.send(Input::PointerDown {
                 button: Button::Left,
                 at: Point::new(rect.x + 4.0, rect.y + 4.0),
@@ -4892,19 +4876,17 @@ mod session_tests {
         let open = |session: &Session| -> Vec<u32> {
             session.app.set().iter().map(|entry| entry.id.0).collect()
         };
-        let cell = |session: &Session, image: u32| {
-            let layout = session.app.strip_layout().expect("a strip");
-            let cell = layout.cells.iter().find(|c| c.image == ImageId(image));
-            middle(cell.expect("a thumbnail").rect)
-        };
         let button = |session: &Session, image: u32| {
             let layout = session.app.strip_layout().expect("a strip");
-            middle(layout.close_button(ImageId(image), None).expect("a button"))
+            layout
+                .close_button(ImageId(image), None)
+                .expect("a button")
+                .centre()
         };
 
         // The button shows only on the thumbnail under the pointer.
         assert!(session.app.close_button().is_none());
-        let at = cell(&session, 2);
+        let at = session.cell(2).centre();
         assert!(session.move_to(at.x, at.y).contains(&Effect::Redraw));
         assert!(matches!(session.app.close_button(), Some((_, false))));
         assert_eq!(lines(&session.app.scene()).len(), 2);
@@ -5226,22 +5208,13 @@ mod session_tests {
     #[test]
     fn compare_split_divides_two_images_with_a_draggable_line() {
         let mut session = Session::tall();
-        session.request(Request::Open {
-            files: vec![
-                OpenFile {
-                    path: r"C:\before.png".into(),
-                    caption: Some("before".into()),
-                },
-                OpenFile {
-                    path: r"C:\after.png".into(),
-                    caption: Some("after".into()),
-                },
-            ],
-            group: Some("fix".into()),
-            compare: true,
-            activate: false,
-            select: None,
-        });
+        session.request(open_request(
+            &[r"C:\before.png", r"C:\after.png"],
+            Some("fix"),
+            &["before", "after"],
+            true,
+            None,
+        ));
         session.decode(1, 800, 600);
         session.decode(2, 800, 600);
         // S does nothing outside compare view, so open it first.
@@ -5549,21 +5522,6 @@ mod session_tests {
         copies(&session.key_with(Key::Char('c'), Modifiers::CTRL))
     }
 
-    /// The readout's text, if it shows.
-    fn readout(session: &Session) -> Option<String> {
-        session
-            .app
-            .scene()
-            .items
-            .iter()
-            .find_map(|item| match item {
-                Item::Text { text, .. } if text.starts_with("Co") || text.ends_with('%') => {
-                    Some(text.clone())
-                }
-                _ => None,
-            })
-    }
-
     #[test]
     fn ctrl_c_copies_the_shown_image_as_turned() {
         let mut session = Session::new();
@@ -5588,19 +5546,25 @@ mod session_tests {
         });
         assert!(effects.contains(&Effect::Redraw));
         assert!(effects.contains(&Effect::WakeAfter { ms: 16 }));
-        assert_eq!(readout(&session).as_deref(), Some("Copied 1200 × 1600"));
+        assert_eq!(
+            session.readout_text().as_deref(),
+            Some("Copied 1200 × 1600")
+        );
         session.wait(1300);
         session.send(Input::Tick);
-        assert_eq!(readout(&session), None);
+        assert_eq!(session.readout_text(), None);
         assert!(session.app.notice.is_none());
 
         session.send(Input::CopyFailed);
-        assert_eq!(readout(&session).as_deref(), Some(COPY_FAILED));
+        assert_eq!(session.readout_text().as_deref(), Some(COPY_FAILED));
         // A zoom replaces the notice, and a notice the zoom.
         session.key(Key::Char('1'));
-        assert_eq!(readout(&session).as_deref(), Some("100%"));
+        assert_eq!(session.readout_text().as_deref(), Some("100%"));
         session.send(Input::Copied { size });
-        assert_eq!(readout(&session).as_deref(), Some("Copied 1600 × 1200"));
+        assert_eq!(
+            session.readout_text().as_deref(),
+            Some("Copied 1600 × 1200")
+        );
         assert!(session.app.zoom_changed.is_none());
     }
 
@@ -5643,7 +5607,7 @@ mod session_tests {
         session.send(Input::FileChanged { image: ImageId(1) });
         session.decode(1, 100, 100);
         assert!(copy(&mut session).is_empty());
-        assert_eq!(readout(&session).as_deref(), Some(COPY_FAILED));
+        assert_eq!(session.readout_text().as_deref(), Some(COPY_FAILED));
     }
 
     #[test]
@@ -5725,16 +5689,6 @@ mod session_tests {
             .collect()
     }
 
-    /// The notice the readout shows, if any.
-    fn notice(session: &Session) -> Option<String> {
-        let notice = session.app.notice.as_ref()?.0.clone();
-        let shown = session.app.scene().items.iter().any(|item| match item {
-            Item::Text { text, .. } => *text == notice,
-            _ => false,
-        });
-        shown.then_some(notice)
-    }
-
     #[test]
     fn ctrl_v_opens_what_the_window_pasted() {
         let mut session = Session::new();
@@ -5764,7 +5718,7 @@ mod session_tests {
             PathBuf::from(r"C:\pasted\pasted-1.png")
         );
         assert_eq!(list.selected, Some(ImageId(2)));
-        assert_eq!(notice(&session), None);
+        assert_eq!(session.readout_text(), None);
 
         // Files copied in Explorer open as they are; one that is gone says
         // the paste failed.
@@ -5773,7 +5727,7 @@ mod session_tests {
             files: vec![PathBuf::from(r"C:\shots\missing.png")],
             failed: Vec::new(),
         });
-        assert_eq!(notice(&session).as_deref(), Some(PASTE_FAILED));
+        assert_eq!(session.readout_text().as_deref(), Some(PASTE_FAILED));
         assert_eq!(session.list().images.len(), 2);
     }
 
@@ -5788,16 +5742,16 @@ mod session_tests {
             error: Error::new(ErrorCode::NoImages, "the clipboard holds no image"),
         });
         assert!(effects.contains(&Effect::Redraw));
-        assert_eq!(notice(&session).as_deref(), Some(NOTHING_TO_PASTE));
+        assert_eq!(session.readout_text().as_deref(), Some(NOTHING_TO_PASTE));
         session.wait(1300);
         session.send(Input::Tick);
-        assert_eq!(notice(&session), None);
+        assert_eq!(session.readout_text(), None);
 
         session.send(Input::PasteFailed {
             paste,
             error: Error::unexpected("the clipboard is busy"),
         });
-        assert_eq!(notice(&session).as_deref(), Some(PASTE_FAILED));
+        assert_eq!(session.readout_text().as_deref(), Some(PASTE_FAILED));
     }
 
     #[test]

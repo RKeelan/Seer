@@ -4,11 +4,11 @@
 //! that directory, and saves pasted images in a `pasted` folder inside it.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use seer::protocol::OpenReply;
 use seer::testutil::{
-    Format, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, read_image, retry, write_image,
+    CTRL_C, Format, HeadlessViewer, Pixels, Rgba, TempDir, read_image, retry, wait_until,
+    write_image,
 };
 use seer::viewer::clipboard::{SINK_DIB, SINK_PNG};
 use seer::viewer::paste::{SINK_FILES, SINK_PASTED};
@@ -28,17 +28,6 @@ fn viewer(files: &[&Path], sink: &TempDir) -> HeadlessViewer {
         &[("SEER_CLIPBOARD_DIR", sink)],
     )
     .expect("the viewer starts")
-}
-
-fn input(viewer: &HeadlessViewer, events: &[&str]) {
-    let mut args = vec!["debug", "input"];
-    args.extend(events);
-    let output = viewer.seer(&args);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 
 /// A picture whose quadrants differ, with one half-transparent pixel.
@@ -65,7 +54,7 @@ fn ctrl_v_saves_the_clipboard_image_and_opens_it() {
     let viewer = viewer(&[&first], &sink);
     viewer.wait_until_loaded(1);
 
-    input(&viewer, &[CTRL_V]);
+    viewer.input(&[CTRL_V]);
     // The image is saved off the UI thread, so it opens a little later.
     let list = viewer.wait_until_loaded(2);
     let pasted = &list.images[1];
@@ -77,10 +66,10 @@ fn ctrl_v_saves_the_clipboard_image_and_opens_it() {
     assert_eq!(retry(|| read_image(&pasted.path)).unwrap(), picture());
 
     // Closing the pasted image deletes its file; the viewer's own files stay.
-    input(&viewer, &[CTRL_V]);
+    viewer.input(&[CTRL_V]);
     let list = viewer.wait_until_loaded(3);
     let second = list.images[2].path.clone();
-    input(&viewer, &[r#"{"type":"key","key":"delete"}"#]);
+    viewer.input(&[r#"{"type":"key","key":"delete"}"#]);
     assert!(!second.exists());
     assert!(pasted.path.exists());
     let _: serde_json::Value = viewer.seer_json(["close", "--all"]);
@@ -88,7 +77,7 @@ fn ctrl_v_saves_the_clipboard_image_and_opens_it() {
     assert!(first.exists());
 
     // Exiting deletes the pasted folder.
-    input(&viewer, &[CTRL_V]);
+    viewer.input(&[CTRL_V]);
     viewer.wait_until_loaded(1);
     assert!(viewer.quit().success());
     assert!(!folder.exists());
@@ -125,12 +114,8 @@ fn seer_paste_converts_a_bitmap_and_answers_with_the_file() {
     write_image(&source, &picture(), Format::Png).unwrap();
     let _: OpenReply = viewer.seer_json(["open", source.to_str().unwrap()]);
     viewer.wait_until_loaded(1);
-    input(&viewer, &[r#"{"type":"key","key":"c","ctrl":true}"#]);
-    let deadline = Instant::now() + VIEWER_TIMEOUT;
-    while !sink.join(SINK_PNG).is_file() {
-        assert!(Instant::now() < deadline, "nothing was copied");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    viewer.input(&[CTRL_C]);
+    wait_until(|| sink.join(SINK_PNG).is_file());
     retry(|| std::fs::remove_file(sink.join(SINK_PNG))).unwrap();
     assert!(sink.join(SINK_DIB).is_file());
 
@@ -184,7 +169,7 @@ fn an_empty_clipboard_pastes_nothing() {
     assert_eq!(output.status.code(), Some(4));
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(printed.contains(r#""code":"no_images""#), "{printed}");
-    input(&viewer, &[CTRL_V]);
+    viewer.input(&[CTRL_V]);
     assert!(viewer.list().images.is_empty());
     assert!(!viewer.log().contains("could not be pasted"));
     assert!(viewer.quit().success());

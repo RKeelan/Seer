@@ -125,8 +125,7 @@ pub fn directory() -> Option<PathBuf> {
     if let Some(directory) = std::env::var_os("SEER_LOG_DIR").filter(|value| !value.is_empty()) {
         return Some(directory.into());
     }
-    let local = std::env::var_os("LOCALAPPDATA")?;
-    Some(Path::new(&local).join("Seer").join("logs"))
+    Some(crate::local_app_data()?.join("Seer").join("logs"))
 }
 
 /// Whether a viewer should log: any viewer the user starts, and a headless
