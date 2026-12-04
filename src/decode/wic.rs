@@ -687,7 +687,7 @@ fn open_error(path: &Path, error: &windows::core::Error) -> Error {
         }
         return Error::new(
             ErrorCode::UnsupportedFormat,
-            format!("{}: not an image format Windows can decode", path.display()),
+            format!("{}: unsupported image format", path.display()),
         );
     }
     decode_error(path, error)
@@ -714,7 +714,7 @@ fn codec_missing(path: &Path, codec: &str) -> Error {
     Error::new(
         ErrorCode::CodecMissing,
         format!(
-            "{}: decoding it needs the {codec} from the Microsoft Store",
+            "{}: requires {codec} from the Microsoft Store",
             path.display()
         ),
     )

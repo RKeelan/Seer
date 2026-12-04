@@ -620,7 +620,7 @@ pub fn describe_installed(installed: &Installed) -> String {
     );
     if installed.path_added {
         text.push_str(&format!(
-            "Added {directory} to your PATH; terminals opened from now on will find seer.\n"
+            "Added {directory} to PATH. Restart your terminal for the change to take effect.\n"
         ));
     }
     text
