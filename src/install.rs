@@ -162,6 +162,7 @@ pub struct Target {
     pub directory: PathBuf,
     /// Where an executable that cannot be deleted because it is running is
     /// moved to instead. It must be on the same volume as `directory`.
+    /// Installing and uninstalling first delete what they can of it.
     pub trash: PathBuf,
     /// The Start menu directory the shortcut to the viewer goes in.
     pub shortcuts: PathBuf,
@@ -169,17 +170,19 @@ pub struct Target {
 
 impl Target {
     /// The real locations for the current user: `HKEY_CURRENT_USER\Software`,
-    /// `HKEY_CURRENT_USER\Environment`, `%LOCALAPPDATA%\Programs\Seer` and the
+    /// `HKEY_CURRENT_USER\Environment`, `%LOCALAPPDATA%\Programs\Seer`, with
+    /// `%LOCALAPPDATA%\Programs\Seer.old` beside it as the trash, and the
     /// user's Start menu programs folder.
     pub fn for_user() -> Result<Target> {
         let local = std::env::var_os("LOCALAPPDATA")
             .filter(|local| !local.is_empty())
             .ok_or_else(|| Error::unexpected("LOCALAPPDATA is not set"))?;
+        let programs = PathBuf::from(local).join("Programs");
         Ok(Target {
             software: "Software".to_owned(),
             environment: "Environment".to_owned(),
-            directory: PathBuf::from(local).join("Programs").join(APPLICATION),
-            trash: std::env::temp_dir(),
+            directory: programs.join(APPLICATION),
+            trash: programs.join(format!("{APPLICATION}.old")),
             shortcuts: start_menu_programs()?,
         })
     }
@@ -246,6 +249,7 @@ pub struct Uninstalled {
 /// shortcut. Installing again replaces the executables, including running
 /// ones, and the shortcut, and leaves the rest as it was.
 pub fn install(target: &Target, source: &Path) -> Result<Installed> {
+    empty_trash(&target.trash);
     copy_executables(source, target)?;
     register(target)?;
     let path_added = edit_path(target, |path| path_with(path, &target.directory))?;
@@ -259,6 +263,7 @@ pub fn install(target: &Target, source: &Path) -> Result<Installed> {
 
 /// Removes what [`install`] added.
 pub fn uninstall(target: &Target) -> Result<Uninstalled> {
+    empty_trash(&target.trash);
     unregister(target)?;
     let path_removed = edit_path(target, |path| path_without(path, &target.directory))?;
     remove_shortcut(target)?;
@@ -325,7 +330,8 @@ fn remove_executables(target: &Target) -> Result<()> {
 
 /// Deletes a file if it exists. A running executable cannot be deleted but
 /// can be renamed, so one that will not delete is moved into `trash` instead,
-/// for the system's temporary-file clean-up to remove.
+/// which is created if need be. The next install or uninstall deletes it
+/// from there, once it has stopped running (see [`empty_trash`]).
 fn discard(path: &Path, trash: &Path) -> Result<()> {
     match fs::remove_file(path) {
         Ok(()) => return Ok(()),
@@ -334,8 +340,21 @@ fn discard(path: &Path, trash: &Path) -> Result<()> {
     }
     let mut name = OsString::from(path.file_name().unwrap_or_default());
     name.push(format!(".{}.old", unique_suffix()));
+    // A trash that cannot be created makes the rename fail, which says why.
+    let _ = fs::create_dir_all(trash);
     fs::rename(path, trash.join(name))
         .map_err(|error| file_error("could not remove or replace", path, &error))
+}
+
+/// Deletes the files in `trash` that can be deleted, leaving those still
+/// running, and then the directory if it is empty.
+fn empty_trash(trash: &Path) {
+    if let Ok(entries) = fs::read_dir(trash) {
+        for entry in entries.flatten() {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    let _ = fs::remove_dir(trash);
 }
 
 fn unique_suffix() -> String {
@@ -1022,12 +1041,36 @@ mod tests {
     fn a_file_that_will_not_go_is_reported() {
         let dir = TempDir::new().unwrap();
         // A directory cannot be removed as a file, nor moved into a trash
-        // that does not exist.
+        // that cannot be created.
         let stuck = dir.join("stuck.exe");
         fs::create_dir(&stuck).unwrap();
-        let error = discard(&stuck, &dir.join("absent")).unwrap_err();
+        let file = dir.join("file");
+        fs::write(&file, "").unwrap();
+        let error = discard(&stuck, &file.join("trash")).unwrap_err();
         assert!(error.message.contains("stuck.exe"), "{error}");
         discard(&dir.join("absent.exe"), dir.path()).unwrap();
+    }
+
+    #[test]
+    fn the_trash_is_created_when_needed_and_emptied_of_what_can_go() {
+        let dir = TempDir::new().unwrap();
+        let trash = dir.join(r"Programs\Seer.old");
+        // A directory stands for a file that will not delete.
+        let stuck = dir.join("stuck.exe");
+        fs::create_dir(&stuck).unwrap();
+        discard(&stuck, &trash).unwrap();
+        assert!(!stuck.exists());
+        fs::write(trash.join("old.exe"), "").unwrap();
+        empty_trash(&trash);
+        assert_eq!(fs::read_dir(&trash).unwrap().count(), 1);
+
+        for entry in fs::read_dir(&trash).unwrap() {
+            fs::remove_dir(entry.unwrap().path()).unwrap();
+        }
+        fs::write(trash.join("old.exe"), "").unwrap();
+        empty_trash(&trash);
+        assert!(!trash.exists());
+        empty_trash(&trash);
     }
 
     #[test]
@@ -1058,6 +1101,8 @@ mod tests {
         assert_eq!(target.software, "Software");
         assert_eq!(target.environment, "Environment");
         assert!(target.directory.ends_with(r"Programs\Seer"));
+        // Beside the directory, so on the same volume.
+        assert_eq!(target.trash, target.directory.with_file_name("Seer.old"));
         assert!(target.shortcuts.ends_with(r"Start Menu\Programs"));
         assert!(target.shortcuts.is_absolute());
     }
