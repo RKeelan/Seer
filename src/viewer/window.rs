@@ -26,15 +26,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EN_CHANGE, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx,
     GWLP_USERDATA, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowLongPtrW,
     GetWindowTextW, HTCLIENT, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_SIZEALL, IDC_SIZEWE, IsIconic,
-    KillTimer, LoadCursorW, LoadIconW, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
-    SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor,
-    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
-    WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCACTIVATE, WM_PAINT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
-    WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP,
-    WS_OVERLAPPEDWINDOW,
+    KillTimer, LoadCursorW, LoadIconW, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW,
+    PostQuitMessage, RegisterClassExW, SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetCursor, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CHAR,
+    WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCACTIVATE, WM_PAINT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SETCURSOR, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSEXW,
+    WS_EX_NOREDIRECTIONBITMAP, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -442,6 +442,28 @@ fn cursor_id(cursor: Cursor) -> PCWSTR {
     }
 }
 
+/// The character waiting in the window's queue, if any. `TranslateMessage`
+/// posts a key's character before the key-down is dispatched, so during a
+/// `WM_KEYDOWN` this is the character the key typed.
+fn pending_char(hwnd: HWND) -> Option<char> {
+    let mut message = MSG::default();
+    // SAFETY: the message is a live local; PeekMessageW checks the handle,
+    // and PM_NOREMOVE leaves the character for the message loop.
+    let found =
+        unsafe { PeekMessageW(&mut message, Some(hwnd), WM_CHAR, WM_CHAR, PM_NOREMOVE) }.as_bool();
+    found
+        .then(|| char::from_u32(message.wParam.0 as u32))
+        .flatten()
+}
+
+/// Whether a `+` or `-` key-down, whose pending character is `pending`, is
+/// left to the `WM_CHAR` that reads it as `?`. On layouts such as Swedish,
+/// Norwegian, Danish and Finnish, `?` is Shift with the `+` key, which would
+/// otherwise zoom as well.
+fn types_question_mark(pending: Option<char>) -> bool {
+    pending == Some('?')
+}
+
 /// The input a mouse or keyboard message means, if any.
 fn input_for(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Vec<Input> {
     let button = match message {
@@ -454,6 +476,9 @@ fn input_for(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Vec<In
     let modifiers = modifiers();
     match (message, button) {
         (WM_KEYDOWN, _) => key_for(VIRTUAL_KEY(wparam.0 as u16))
+            .filter(|key| {
+                !matches!(key, Key::Plus | Key::Minus) || !types_question_mark(pending_char(hwnd))
+            })
             .map(|key| Input::Key { key, modifiers })
             .into_iter()
             .collect(),
@@ -924,6 +949,37 @@ mod tests {
         }
         assert_eq!(log.borrow().0, ["timer 3"]);
         assert!(system_dpi() >= 96);
+    }
+
+    #[test]
+    fn a_plus_key_that_types_a_question_mark_does_not_zoom() {
+        assert!(types_question_mark(Some('?')));
+        assert!(!types_question_mark(Some('+')));
+        assert!(!types_question_mark(None));
+
+        let window = Window::create(PixelRect::new(10, 10, 320, 200), "test").unwrap();
+        let hwnd = window.hwnd();
+        let key_down = |vk: VIRTUAL_KEY| {
+            input_for(hwnd, WM_KEYDOWN, WPARAM(usize::from(vk.0)), LPARAM(0))
+                .into_iter()
+                .map(|input| match input {
+                    Input::Key { key, .. } => key,
+                    other => panic!("{other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(pending_char(hwnd), None);
+        assert_eq!(key_down(VK_OEM_PLUS), [Key::Plus]);
+        // SAFETY: the window is live.
+        unsafe { PostMessageW(Some(hwnd), WM_CHAR, WPARAM(usize::from(b'?')), LPARAM(0)) }.unwrap();
+        assert_eq!(pending_char(hwnd), Some('?'));
+        assert!(key_down(VK_OEM_PLUS).is_empty());
+        assert!(key_down(VK_OEM_MINUS).is_empty());
+        assert_eq!(key_down(VK_LEFT), [Key::Left]);
+        // The character stays for the message loop.
+        assert_eq!(pending_char(hwnd), Some('?'));
+        pump();
+        assert_eq!(pending_char(hwnd), None);
     }
 
     #[test]
