@@ -25,8 +25,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
 use windows::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, WINCODEC_ERR_COMPONENTINITIALIZEFAILURE,
-    WINCODEC_ERR_COMPONENTNOTFOUND, WINCODEC_ERR_UNKNOWNIMAGEFORMAT,
+    ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, WIN32_ERROR,
+    WINCODEC_ERR_COMPONENTINITIALIZEFAILURE, WINCODEC_ERR_COMPONENTNOTFOUND,
+    WINCODEC_ERR_UNKNOWNIMAGEFORMAT,
 };
 use windows::Win32::Graphics::Direct2D::ID2D1Factory1;
 use windows::Win32::Graphics::Imaging::{
@@ -41,7 +42,7 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::System::Variant::VT_UI2;
-use windows::core::{GUID, HRESULT, IUnknown, Interface, w};
+use windows::core::{GUID, IUnknown, Interface, w};
 
 use crate::decode::gif::{Animation, Gif};
 use crate::decode::svg::{self, Svg};
@@ -99,7 +100,7 @@ impl Decoder {
         let failed = |error: windows::core::Error| open_error(path, &error);
         let io_failed = |error: std::io::Error| {
             let code = error.raw_os_error().unwrap_or_default() as u32;
-            failed(HRESULT::from_win32(code).into())
+            failed(WIN32_ERROR(code).to_hresult().into())
         };
         // The standard library shares reading, writing and deleting.
         let mut file = File::open(path).map_err(io_failed)?;
@@ -712,9 +713,7 @@ const EXTENSION_CODECS: [(&str, &str); 6] = [
 /// The error for a file that could not be opened.
 fn open_error(path: &Path, error: &windows::core::Error) -> Error {
     let code = error.code();
-    if code == HRESULT::from_win32(ERROR_FILE_NOT_FOUND.0)
-        || code == HRESULT::from_win32(ERROR_PATH_NOT_FOUND.0)
-    {
+    if code == ERROR_FILE_NOT_FOUND.to_hresult() || code == ERROR_PATH_NOT_FOUND.to_hresult() {
         return not_found(path);
     }
     if code == WINCODEC_ERR_COMPONENTNOTFOUND || code == WINCODEC_ERR_UNKNOWNIMAGEFORMAT {

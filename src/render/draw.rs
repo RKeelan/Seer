@@ -283,19 +283,19 @@ fn rect(r: Rect) -> D2D_RECT_F {
 
 fn vector(p: Point) -> Vector2 {
     Vector2 {
-        X: p.x as f32,
-        Y: p.y as f32,
+        x: p.x as f32,
+        y: p.y as f32,
     }
 }
 
 fn matrix(t: &Transform) -> Matrix3x2 {
     Matrix3x2 {
-        M11: t.m11 as f32,
-        M12: t.m12 as f32,
-        M21: t.m21 as f32,
-        M22: t.m22 as f32,
-        M31: t.dx as f32,
-        M32: t.dy as f32,
+        m11: t.m11 as f32,
+        m12: t.m12 as f32,
+        m21: t.m21 as f32,
+        m22: t.m22 as f32,
+        m31: t.dx as f32,
+        m32: t.dy as f32,
     }
 }
 
