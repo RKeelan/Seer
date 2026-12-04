@@ -174,11 +174,14 @@ impl Connection {
     /// Sends a request and waits for the response, however long the viewer
     /// takes.
     ///
-    /// An [`Request::Open`] that asks to activate the window first passes on
-    /// the permission to take the foreground (see
+    /// An [`Request::Open`] or [`Request::Paste`] that asks to activate the
+    /// window first passes on the permission to take the foreground (see
     /// [`Connection::allow_foreground`]).
     pub fn send(self, request: &Request) -> Result<Reply> {
-        if matches!(request, Request::Open { activate: true, .. }) {
+        if matches!(
+            request,
+            Request::Open { activate: true, .. } | Request::Paste { activate: true, .. }
+        ) {
             self.allow_foreground();
         }
         let mut line = protocol::encode_request(request)?;
