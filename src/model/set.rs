@@ -278,26 +278,21 @@ impl OpenSet {
         Some(entry)
     }
 
-    /// Selects an image. Returns false, changing nothing, if it is not in
-    /// the set.
-    pub fn select(&mut self, id: ImageId) -> bool {
-        let found = self.index(id).is_some();
-        if found {
+    /// Selects an image. Changes nothing if it is not in the set.
+    pub fn select(&mut self, id: ImageId) {
+        if self.index(id).is_some() {
             self.selected = Some(id);
         }
-        found
     }
 
-    /// Moves the selection `by` places, stopping at either end. Returns
-    /// whether it moved.
-    pub fn step(&mut self, by: isize) -> bool {
+    /// Moves the selection `by` places, stopping at either end.
+    pub fn step(&mut self, by: isize) {
         let Some(index) = self.selected.and_then(|id| self.index(id)) else {
-            return false;
+            return;
         };
         let last = self.entries.len() - 1;
         let target = index.saturating_add_signed(by).min(last);
         self.selected = Some(self.entries[target].id);
-        target != index
     }
 
     /// Selects the first image.
@@ -618,8 +613,10 @@ mod tests {
         for path in [r"C:\1.png", r"C:\2.png", r"C:\3.png"] {
             add(&mut set, path, None);
         }
-        assert!(set.select(ImageId(2)));
-        assert!(!set.select(ImageId(9)));
+        set.select(ImageId(2));
+        assert_eq!(set.selected(), Some(ImageId(2)));
+        set.select(ImageId(9));
+        assert_eq!(set.selected(), Some(ImageId(2)));
         assert_eq!(set.remove(ImageId(2)).unwrap().id, ImageId(2));
         assert_eq!(set.selected(), Some(ImageId(3)));
         set.remove(ImageId(3));
@@ -639,16 +636,19 @@ mod tests {
     #[test]
     fn stepping_stops_at_the_ends() {
         let mut set = OpenSet::new();
-        assert!(!set.step(1));
+        set.step(1);
+        assert_eq!(set.selected(), None);
         for path in [r"C:\1.png", r"C:\2.png", r"C:\3.png"] {
             add(&mut set, path, None);
         }
-        assert!(!set.step(-1));
-        assert!(set.step(1));
+        set.step(-1);
+        assert_eq!(set.selected(), Some(ImageId(1)));
+        set.step(1);
         assert_eq!(set.selected(), Some(ImageId(2)));
-        assert!(set.step(5));
+        set.step(5);
         assert_eq!(set.selected(), Some(ImageId(3)));
-        assert!(!set.step(1));
+        set.step(1);
+        assert_eq!(set.selected(), Some(ImageId(3)));
         set.select_first();
         assert_eq!(set.selected_entry().unwrap().id, ImageId(1));
         set.select_last();

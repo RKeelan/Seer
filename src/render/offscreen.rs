@@ -211,7 +211,6 @@ mod tests {
             transform,
             clip,
             interpolation: Interpolation::Nearest,
-            opacity: 1.0,
         }
     }
 
@@ -237,7 +236,6 @@ mod tests {
                     transform: Transform::IDENTITY,
                     clip: Rect::new(0.0, 0.0, 16.0, 12.0),
                     interpolation: Interpolation::Smooth,
-                    opacity: 1.0,
                 },
                 // A thumbnail is drawn from its own bitmaps; one with none
                 // draws nothing.
@@ -293,7 +291,6 @@ mod tests {
                 transform: Transform::IDENTITY,
                 clip: Rect::new(0.0, 0.0, 4.0, 8.0),
                 interpolation: Interpolation::Nearest,
-                opacity: 1.0,
             }],
         };
         let capture = render(

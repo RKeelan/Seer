@@ -41,8 +41,6 @@ pub enum ErrorCode {
     DecodeFailed,
     /// `marks --wait` reached its timeout.
     Timeout,
-    /// The viewer does not serve this request yet.
-    NotImplemented,
     /// The request is only accepted by a viewer started with `--headless`.
     NotHeadless,
     /// The peer speaks a different protocol version.
@@ -64,7 +62,6 @@ impl ErrorCode {
     pub fn exit_code(self) -> u8 {
         match self {
             ErrorCode::Unexpected
-            | ErrorCode::NotImplemented
             | ErrorCode::ProtocolVersion
             | ErrorCode::Protocol
             | ErrorCode::AlreadyRunning => 1,
@@ -149,7 +146,6 @@ mod tests {
     #[test]
     fn exit_codes_follow_the_command_line_contract() {
         assert_eq!(ErrorCode::Unexpected.exit_code(), 1);
-        assert_eq!(ErrorCode::NotImplemented.exit_code(), 1);
         assert_eq!(ErrorCode::ProtocolVersion.exit_code(), 1);
         assert_eq!(ErrorCode::Protocol.exit_code(), 1);
         assert_eq!(ErrorCode::AlreadyRunning.exit_code(), 1);

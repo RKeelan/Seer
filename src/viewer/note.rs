@@ -384,7 +384,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::model::app::Input;
+    use crate::model::app::{Cursor, Input};
     use crate::model::geometry::{PixelRect, PixelSize};
     use crate::viewer::window::{Handler, Window};
     use windows::Win32::UI::WindowsAndMessaging::GWL_EXSTYLE;
@@ -401,6 +401,18 @@ mod tests {
         fn timer(&mut self, _: usize) {}
         fn input(&mut self, input: Input) {
             self.0.borrow_mut().push(input);
+        }
+        fn cursor(&mut self) -> Cursor {
+            Cursor::Arrow
+        }
+        fn focus(&mut self) {}
+        fn theme_changed(&mut self) {}
+        fn activated(&mut self, _: bool) {}
+        fn files_changed(&mut self) {}
+        fn copied(&mut self) {}
+        fn pasted(&mut self) {}
+        fn control_colours(&mut self, _: HDC, _: HWND) -> Option<HBRUSH> {
+            None
         }
     }
 

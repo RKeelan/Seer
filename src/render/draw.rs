@@ -82,16 +82,10 @@ impl Renderer {
                     transform,
                     clip,
                     interpolation,
-                    opacity,
                 } => {
-                    if *opacity >= 1.0
-                        && self.vectors.draw(
-                            context,
-                            *image,
-                            *size,
-                            &matrix(transform),
-                            &rect(*clip),
-                        )
+                    if self
+                        .vectors
+                        .draw(context, *image, *size, &matrix(transform), &rect(*clip))
                     {
                         continue;
                     }
@@ -115,7 +109,7 @@ impl Renderer {
                         context.DrawBitmap(
                             bitmap,
                             Some(&destination),
-                            *opacity,
+                            1.0,
                             interpolation_mode(*interpolation),
                             None,
                             None,

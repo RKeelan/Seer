@@ -143,6 +143,7 @@ impl Key {
     }
 
     /// The names of the key's subkeys.
+    #[cfg(any(test, feature = "testutil"))]
     pub fn subkeys(&self) -> Result<Vec<String>> {
         let mut names = Vec::new();
         for index in 0.. {
@@ -171,6 +172,7 @@ impl Key {
     }
 
     /// The key's values, by name.
+    #[cfg(any(test, feature = "testutil"))]
     pub fn values(&self) -> Result<Vec<(String, Value)>> {
         let mut values = Vec::new();
         for index in 0.. {

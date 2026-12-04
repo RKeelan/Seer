@@ -70,6 +70,7 @@ impl Cache {
     }
 
     /// The most the cache holds, in bytes.
+    #[cfg(test)]
     pub fn budget(&self) -> u64 {
         self.budget
     }
@@ -86,6 +87,7 @@ impl Cache {
     }
 
     /// Whether anything is held for `image`.
+    #[cfg(test)]
     pub fn holds(&self, image: ImageId) -> bool {
         self.held.contains_key(&image)
     }

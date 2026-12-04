@@ -20,7 +20,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::HSTRING;
 
-use crate::error::{Error, ErrorCode, Result};
+use crate::error::{Error, Result};
 
 /// The instance used when none is given.
 pub const DEFAULT_INSTANCE: &str = "default";
@@ -136,11 +136,13 @@ impl InstanceMutex {
         Ok((!existed).then_some(InstanceMutex { _handle: handle }))
     }
 
-    /// Takes the instance, or fails with [`ErrorCode::AlreadyRunning`].
+    /// Takes the instance, or fails with
+    /// [`ErrorCode::AlreadyRunning`](crate::error::ErrorCode::AlreadyRunning).
+    #[cfg(test)]
     pub fn acquire_or_fail(instance: &InstanceName) -> Result<InstanceMutex> {
         InstanceMutex::acquire(instance)?.ok_or_else(|| {
             Error::new(
-                ErrorCode::AlreadyRunning,
+                crate::error::ErrorCode::AlreadyRunning,
                 format!("a viewer is already running on instance {instance}"),
             )
         })
