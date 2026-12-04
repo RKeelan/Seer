@@ -104,7 +104,7 @@ struct OpenArgs {
     #[arg(long = "caption", value_name = "C")]
     captions: Vec<String>,
     /// Show the group side by side once opened.
-    #[arg(long)]
+    #[arg(long, requires = "group")]
     compare: bool,
     /// Bring the window to the foreground instead of flashing its taskbar
     /// button.
@@ -707,6 +707,8 @@ mod tests {
             &["marks", "--wait", "--timeout", "soon"],
             &["open", "--caption", "a", "--caption", "b", "x.png"],
             &["open", "--caption", "a", "."],
+            // Only a group can be compared.
+            &["open", "--compare", "a.png"],
             &["--instance", "bad name", "list"],
             &["debug", "input", "{\"type\":\"dance\"}"],
             &["debug", "input", "not json"],
