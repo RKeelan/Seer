@@ -14,7 +14,7 @@
 //!
 //! ```json
 //! {"v":1,"ok":{"type":"opened","images":[{"id":4,"path":"C:\\shots\\after.png","existing":false}],"failed":[]}}
-//! {"v":1,"error":{"code":"timeout","message":"no marks were finished within 60 seconds"}}
+//! {"v":1,"error":{"code":"timeout","message":"marking was not finished within 60 seconds"}}
 //! ```
 //!
 //! Paths are absolute: the client resolves them before sending, since the
@@ -175,7 +175,7 @@ impl From<Response> for Result<Reply> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Reply {
-    /// The answer to [`Request::Open`].
+    /// The answer to [`Request::Open`] and [`Request::Paste`].
     Opened(OpenReply),
     /// The answer to [`Request::List`].
     List(ListReply),
@@ -208,7 +208,7 @@ pub enum Reply {
     Done,
 }
 
-/// The answer to [`Request::Open`].
+/// The answer to [`Request::Open`] and [`Request::Paste`].
 ///
 /// When `failed` is not empty `seer.exe` exits with code 4; the other files
 /// are still opened.

@@ -950,7 +950,7 @@ mod tests {
             Some(Value::ExpandString(directory))
         );
         uninstall(target).unwrap();
-        // The emptied value goes, and with it the key, which held nothing else.
+        // The emptied value goes; the key stays.
         assert_eq!(sandbox.root.dump(), before);
     }
 

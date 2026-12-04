@@ -29,7 +29,8 @@ use crate::protocol::{self, Reply, Request};
 /// mutex but has not opened its pipe yet.
 pub const STARTING_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// How long `seer open` waits for a viewer it started to open its pipe.
+/// How long `seer open` and `seer paste` wait for a viewer they started to
+/// open its pipe.
 pub const LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long a client keeps retrying while every instance of the pipe is busy.
@@ -38,7 +39,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long to sleep between attempts while the pipe does not exist.
 const RETRY_INTERVAL: Duration = Duration::from_millis(10);
 
-/// The viewer's executable, which `seer open` looks for beside `seer.exe`.
+/// The viewer's executable, which `seer open` and `seer paste` look for beside
+/// `seer.exe`.
 pub const VIEWER_EXECUTABLE: &str = "seerw.exe";
 
 /// A viewer process that has been started but may not have opened its pipe.
@@ -225,7 +227,8 @@ pub fn send_or_start(
     connection.send(request)
 }
 
-/// Where `seer open` looks for the viewer: beside the running executable.
+/// Where `seer open` and `seer paste` look for the viewer: beside the running
+/// executable.
 pub fn viewer_path() -> Result<PathBuf> {
     let current = std::env::current_exe()?;
     Ok(current.with_file_name(VIEWER_EXECUTABLE))
