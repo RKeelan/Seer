@@ -190,10 +190,9 @@ fn dropped_files(format: u32) -> Result<Vec<PathBuf>> {
 pub fn root(clipboard: &Clipboard) -> Result<PathBuf> {
     match clipboard {
         Clipboard::System => {
-            let local = std::env::var_os("LOCALAPPDATA")
-                .filter(|value| !value.is_empty())
+            let local = crate::local_app_data()
                 .ok_or_else(|| Error::unexpected("LOCALAPPDATA is not set"))?;
-            Ok(Path::new(&local).join("Seer").join("pasted"))
+            Ok(local.join("Seer").join("pasted"))
         }
         Clipboard::Sink(directory) => Ok(directory.join(SINK_PASTED)),
         Clipboard::Unavailable => Err(Clipboard::unavailable()),
@@ -508,7 +507,7 @@ fn channel(value: u32, mask: u32) -> u8 {
 mod tests {
     use super::*;
     use crate::render::offscreen::encode_png;
-    use crate::testutil::{Pixels, Rgba, TempDir, VIEWER_TIMEOUT, read_image};
+    use crate::testutil::{Pixels, Rgba, TempDir, read_image};
     use crate::viewer::clipboard::dibv5;
 
     /// A packed DIB: a header of `header` bytes (40, 108 or 124) with these
@@ -711,18 +710,6 @@ mod tests {
         assert!(!dir.join("broken.png").exists());
     }
 
-    /// Waits for the paster's next result.
-    fn next(paster: &Paster) -> (Paste, Result<Saved>) {
-        let deadline = std::time::Instant::now() + VIEWER_TIMEOUT;
-        loop {
-            if let Some(done) = paster.try_recv() {
-                return done;
-            }
-            assert!(std::time::Instant::now() < deadline, "no paste came");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-
     #[test]
     fn the_paster_saves_pngs_and_bitmaps_as_png_files() {
         let dir = TempDir::new().unwrap();
@@ -747,7 +734,7 @@ mod tests {
         let png = encode_png(&capture).unwrap();
 
         paster.submit(job(Clip::Png(png.clone())));
-        let (done, saved) = next(&paster);
+        let (done, saved) = paster.thread.next_ready();
         assert_eq!(done, paste);
         let saved = saved.unwrap();
         assert!(saved.failed.is_empty());
@@ -765,15 +752,18 @@ mod tests {
         assert_eq!(std::fs::read(saved).unwrap(), png);
 
         paster.submit(job(Clip::Dib(dibv5(&capture))));
-        let saved = next(&paster).1.unwrap();
+        let saved = paster.thread.next_ready().1.unwrap();
         assert_eq!(read_image(&saved.files[0]).unwrap(), pixels);
 
         paster.submit(job(Clip::Png(vec![1, 2, 3])));
-        assert!(next(&paster).1.is_err());
+        assert!(paster.thread.next_ready().1.is_err());
         paster.submit(job(Clip::Dib(vec![1, 2, 3])));
-        assert!(next(&paster).1.is_err());
+        assert!(paster.thread.next_ready().1.is_err());
         paster.submit(job(Clip::Files(Vec::new())));
-        assert_eq!(next(&paster).1.unwrap_err().code, ErrorCode::NoImages);
+        assert_eq!(
+            paster.thread.next_ready().1.unwrap_err().code,
+            ErrorCode::NoImages
+        );
     }
 
     #[test]
@@ -809,7 +799,7 @@ mod tests {
             ]),
             folder: folder.clone(),
         });
-        let saved = next(&paster).1.unwrap();
+        let saved = paster.thread.next_ready().1.unwrap();
         // The folder's images come in Explorer's order, and a second a.png
         // gets a name of its own.
         let names: Vec<_> = saved

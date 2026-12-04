@@ -183,6 +183,17 @@ impl<J: Send + 'static, R: Send + 'static> Background<J, R> {
     }
 }
 
+#[cfg(test)]
+impl<J, R> Background<J, R> {
+    /// Waits for the next result ready, panicking after
+    /// [`VIEWER_TIMEOUT`](crate::testutil::VIEWER_TIMEOUT).
+    pub(crate) fn next_ready(&self) -> R {
+        self.ready
+            .recv_timeout(crate::testutil::VIEWER_TIMEOUT)
+            .expect("a result is ready")
+    }
+}
+
 impl<J, R> Drop for Background<J, R> {
     fn drop(&mut self) {
         self.jobs = None;
@@ -478,7 +489,7 @@ mod tests {
     use windows::Win32::Graphics::Gdi::BITMAPV5HEADER;
 
     use super::*;
-    use crate::testutil::{Pixels, Rgba, TempDir, VIEWER_TIMEOUT, read_image};
+    use crate::testutil::{Pixels, Rgba, TempDir, read_image};
 
     /// A 3 × 2 capture whose pixels are numbered 0 to 5 in their blue
     /// channel, row by row.
@@ -567,18 +578,6 @@ mod tests {
         assert_eq!(dibv5(&empty).len(), DIBV5_HEADER);
     }
 
-    /// Waits for the copier's next result.
-    fn next(copier: &Copier) -> Result<Ready> {
-        let deadline = std::time::Instant::now() + VIEWER_TIMEOUT;
-        loop {
-            if let Some(ready) = copier.try_recv() {
-                return ready;
-            }
-            assert!(std::time::Instant::now() < deadline, "no copy came");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
     #[test]
     fn the_copier_prepares_copies_in_order_on_its_thread() {
         let dir = TempDir::new().unwrap();
@@ -598,7 +597,7 @@ mod tests {
 
         // A sink gets the PNG and the bitmap.
         copier.submit(capture.clone(), Rotation::None);
-        let ready = next(&copier).unwrap();
+        let ready = copier.thread.next_ready().unwrap();
         assert!(ready.contents.is_none());
         assert_eq!(ready.finish(HWND::default()).unwrap(), PixelSize::new(4, 2));
         assert_eq!(read_image(&dir.join(SINK_PNG)).unwrap(), pixels);
@@ -610,7 +609,10 @@ mod tests {
             pixels: vec![0, 0, 128, 128, 255, 0, 0, 255],
         };
         copier.submit(half, Rotation::Clockwise90);
-        assert_eq!(next(&copier).unwrap().size, PixelSize::new(1, 2));
+        assert_eq!(
+            copier.thread.next_ready().unwrap().size,
+            PixelSize::new(1, 2)
+        );
         let copied = read_image(&dir.join(SINK_PNG)).unwrap();
         assert_eq!(
             copied.get(0, 0),
@@ -625,17 +627,17 @@ mod tests {
         // dropped unused, the memory is freed.
         copier.set_clipboard(Clipboard::System);
         copier.submit(capture.clone(), Rotation::Half);
-        let ready = next(&copier).unwrap();
+        let ready = copier.thread.next_ready().unwrap();
         assert!(ready.contents.is_some());
         drop(ready);
 
         copier.set_clipboard(Clipboard::Unavailable);
         copier.submit(capture.clone(), Rotation::None);
-        let error = next(&copier).err().unwrap();
+        let error = copier.thread.next_ready().err().unwrap();
         assert!(error.message.contains("SEER_CLIPBOARD_DIR"));
         copier.set_clipboard(Clipboard::Sink(dir.join("no-such-dir")));
         copier.submit(capture, Rotation::None);
-        assert!(next(&copier).is_err());
+        assert!(copier.thread.next_ready().is_err());
         drop(copier);
         assert_eq!(notified.load(std::sync::atomic::Ordering::SeqCst), 5);
     }

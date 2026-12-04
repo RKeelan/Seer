@@ -342,6 +342,17 @@ pub struct Timings {
     pub phases: Vec<Phase>,
 }
 
+impl Timings {
+    /// The milliseconds of the phase called `name`, or `None` if it was not
+    /// reached.
+    pub fn phase(&self, name: &str) -> Option<f64> {
+        self.phases
+            .iter()
+            .find(|phase| phase.name == name)
+            .map(|phase| phase.ms)
+    }
+}
+
 /// A point in start-up, in [`Timings`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Phase {

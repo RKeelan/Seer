@@ -320,10 +320,7 @@ fn build_request(command: &Command, input: &mut dyn Read) -> Result<Request> {
                 .map(|(index, path)| {
                     let caption = open.captions.get(index).cloned();
                     if caption.is_some() && path.is_dir() {
-                        return Err(Error::usage(format!(
-                            "{} is a folder, which cannot have a caption",
-                            path.display()
-                        )));
+                        return Err(Error::folder_caption(path));
                     }
                     Ok(OpenFile {
                         path: absolute(path)?,

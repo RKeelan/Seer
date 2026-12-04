@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use seer::protocol::{ListReply, LoadState, OpenReply, Reply};
-use seer::testutil::{Format, HeadlessViewer, Pixels, Rgba, TempDir, write_image};
+use seer::testutil::{Format, HeadlessViewer, Pixels, Rgba, TempDir, built_exe, write_image};
 
 const WIDTH: u32 = 480;
 const HEIGHT: u32 = 320;
@@ -32,7 +32,7 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "docs".into()));
     std::fs::create_dir_all(&out).map_err(|error| error.to_string())?;
-    let (seerw, seer) = programs()?;
+    let (seerw, seer) = (built_exe("seerw.exe")?, built_exe("seer.exe")?);
 
     let dir = TempDir::new().map_err(|error| error.to_string())?;
     let images: [(&str, &str, Pixels); 4] = [
@@ -53,33 +53,27 @@ fn run() -> Result<(), String> {
 
     let viewer =
         HeadlessViewer::start(&seerw, &seer, &[] as &[&Path]).map_err(|error| error.to_string())?;
-    input(
-        &viewer,
-        &[
-            r#"{"type":"resize","size":{"width":720,"height":480}}"#,
-            r#"{"type":"dpi","dpi":96}"#,
-        ],
-    );
+    viewer.input(&[
+        r#"{"type":"resize","size":{"width":720,"height":480}}"#,
+        r#"{"type":"dpi","dpi":96}"#,
+    ]);
     let opened: OpenReply = viewer.seer_json(&args);
     let first = opened.images[0].id;
-    input(&viewer, &[r#"{"type":"key","key":"home"}"#]);
+    viewer.input(&[r#"{"type":"key","key":"home"}"#]);
     viewer.wait_for(|list| loaded(list, |image| image == first));
 
     // A mark with its note, over the single view and the strip.
-    input(
-        &viewer,
-        &[
-            r#"{"type":"pointer_down","button":"right","at":{"x":330,"y":250}}"#,
-            r#"{"type":"pointer_move","at":{"x":480,"y":310}}"#,
-            r#"{"type":"pointer_up","button":"right","at":{"x":480,"y":310}}"#,
-            r#"{"type":"note_text","text":"raise the horizon here"}"#,
-            r#"{"type":"key","key":"enter"}"#,
-        ],
-    );
+    viewer.input(&[
+        r#"{"type":"pointer_down","button":"right","at":{"x":330,"y":250}}"#,
+        r#"{"type":"pointer_move","at":{"x":480,"y":310}}"#,
+        r#"{"type":"pointer_up","button":"right","at":{"x":480,"y":310}}"#,
+        r#"{"type":"note_text","text":"raise the horizon here"}"#,
+        r#"{"type":"key","key":"enter"}"#,
+    ]);
     screenshot(&viewer, &out.join("viewer.png"))?;
 
     // The group side by side.
-    input(&viewer, &[r#"{"type":"key","key":"c"}"#]);
+    viewer.input(&[r#"{"type":"key","key":"c"}"#]);
     viewer.wait_for(|list| loaded(list, |_| true));
     screenshot(&viewer, &out.join("compare.png"))?;
 
@@ -88,39 +82,6 @@ fn run() -> Result<(), String> {
     } else {
         Err("the viewer did not exit cleanly".into())
     }
-}
-
-/// `seerw.exe` and `seer.exe`, beside the directory this example was built
-/// into.
-fn programs() -> Result<(PathBuf, PathBuf), String> {
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let dir = exe
-        .parent()
-        .and_then(|examples| examples.parent())
-        .ok_or("cannot find the build directory")?;
-    let found = |name: &str| {
-        let path = dir.join(name);
-        if path.exists() {
-            Ok(path)
-        } else {
-            Err(format!(
-                "{} does not exist; run `cargo build` first",
-                path.display()
-            ))
-        }
-    };
-    Ok((found("seerw.exe")?, found("seer.exe")?))
-}
-
-fn input(viewer: &HeadlessViewer, events: &[&str]) {
-    let mut args = vec!["debug", "input"];
-    args.extend(events);
-    let output = viewer.seer(&args);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 
 fn loaded(list: &ListReply, wanted: impl Fn(seer::model::ImageId) -> bool) -> bool {

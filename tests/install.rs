@@ -16,7 +16,7 @@ use seer::testutil::{TempDir, unique_instance};
 /// quits it.
 fn while_running(target: &Target, during: impl FnOnce()) {
     let instance = InstanceName::new(&unique_instance()).unwrap();
-    let program = target.directory.join(install::VIEWER);
+    let program = target.directory.join(client::VIEWER_EXECUTABLE);
     let mut viewer = client::start_viewer(&program, &instance, false, &["--headless"]).unwrap();
     client::connect_to_started(&instance, &mut viewer, LAUNCH_TIMEOUT).unwrap();
     during();

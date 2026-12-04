@@ -8,9 +8,10 @@ use std::process::{Command, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use seer::init_com;
 use seer::protocol::ListReply;
 use seer::testutil::{
-    Format, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, init_com, shell_items,
+    Format, HeadlessViewer, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, canonical, shell_items,
     unique_instance, write_image,
 };
 use seer::viewer::execute::registry_form;
@@ -69,15 +70,6 @@ fn explorer(clsid: GUID, files: Vec<PathBuf>) -> JoinHandle<()> {
 
 fn paths(list: &ListReply) -> Vec<PathBuf> {
     canonical(list.images.iter().map(|image| &image.path))
-}
-
-/// The shell gives each path in its long form, where a temporary directory
-/// may be named in its short (8.3) form.
-fn canonical<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
-    paths
-        .into_iter()
-        .map(|path| std::fs::canonicalize(path).unwrap())
-        .collect()
 }
 
 #[test]

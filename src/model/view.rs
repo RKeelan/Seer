@@ -47,13 +47,6 @@ impl Frame {
         )
     }
 
-    fn viewport_centre(&self) -> Point {
-        Point::new(
-            self.viewport.x + self.viewport.width / 2.0,
-            self.viewport.y + self.viewport.height / 2.0,
-        )
-    }
-
     /// The image's size as shown under a rotation, before zoom.
     fn turned(&self, rotation: Rotation) -> Size {
         let (width, height) = (f64::from(self.image.width), f64::from(self.image.height));
@@ -136,7 +129,7 @@ impl View {
     pub fn transform(&self, frame: Frame) -> Transform {
         let centre = self.centre(frame);
         let zoom = self.zoom(frame);
-        let middle = frame.viewport_centre();
+        let middle = frame.viewport.centre();
         Transform::translation(-centre.x, -centre.y)
             .then(&Transform::rotation(self.rotation))
             .then(&Transform::scale(zoom, zoom))
@@ -160,7 +153,7 @@ impl View {
     /// The rectangle in client space covering a rectangle in image space.
     pub fn rect_to_client(&self, frame: Frame, rect: Rect) -> Rect {
         let transform = self.transform(frame);
-        bounds(
+        Rect::spanning(
             transform.apply(Point::new(rect.x, rect.y)),
             transform.apply(Point::new(rect.right(), rect.bottom())),
         )
@@ -169,7 +162,7 @@ impl View {
     /// The part of the image inside the viewport, in image pixels.
     pub fn visible(&self, frame: Frame) -> Rect {
         let viewport = frame.viewport;
-        let corners = bounds(
+        let corners = Rect::spanning(
             self.to_image(frame, Point::new(viewport.x, viewport.y)),
             self.to_image(frame, Point::new(viewport.right(), viewport.bottom())),
         );
@@ -204,7 +197,7 @@ impl View {
             return;
         }
         let under = self.to_image(frame, at);
-        let middle = frame.viewport_centre();
+        let middle = frame.viewport.centre();
         let offset = Point::new((at.x - middle.x) / zoom, (at.y - middle.y) / zoom);
         // `offset` is in turned image units; turn it back into image space.
         let back = self.unturn(offset);
@@ -273,16 +266,10 @@ impl View {
     }
 }
 
-/// The rectangle with two opposite corners at `a` and `b`.
-fn bounds(a: Point, b: Point) -> Rect {
-    let left = a.x.min(b.x);
-    let top = a.y.min(b.y);
-    Rect::new(left, top, a.x.max(b.x) - left, a.y.max(b.y) - top)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::geometry::tests::close;
 
     const WINDOW: Rect = Rect::new(0.0, 0.0, 800.0, 600.0);
 
@@ -292,10 +279,6 @@ mod tests {
 
     fn near(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9
-    }
-
-    fn near_point(a: Point, b: Point) -> bool {
-        near(a.x, b.x) && near(a.y, b.y)
     }
 
     fn near_rect(a: Rect, b: Rect) -> bool {
@@ -308,7 +291,7 @@ mod tests {
         let frame = frame(1600, 600);
         assert!(view.is_fit());
         assert_eq!(view.zoom(frame), 0.5);
-        assert!(near_point(
+        assert!(close(
             view.to_client(frame, Point::new(0.0, 0.0)),
             Point::new(0.0, 150.0)
         ));
@@ -323,7 +306,7 @@ mod tests {
         let view = View::default();
         let frame = frame(100, 50);
         assert_eq!(view.fit_zoom(frame), 1.0);
-        assert!(near_point(
+        assert!(close(
             view.to_client(frame, Point::new(0.0, 0.0)),
             Point::new(350.0, 275.0)
         ));
@@ -361,7 +344,7 @@ mod tests {
             let before = view.to_image(frame, at);
             view.zoom_about(frame, at, 4.0);
             assert!(!view.is_fit());
-            assert!(near_point(view.to_image(frame, at), before), "{rotation}");
+            assert!(close(view.to_image(frame, at), before), "{rotation}");
             assert!(near(view.zoom(frame), 4.0 * view.fit_zoom(frame)));
         }
     }
@@ -390,7 +373,7 @@ mod tests {
         let frame = frame(1600, 1200);
         // Zoom to 100% about the top-left corner of the window.
         view.zoom_to(frame, Point::new(0.0, 0.0), 1.0);
-        assert!(near_point(view.centre(frame), Point::new(400.0, 300.0)));
+        assert!(close(view.centre(frame), Point::new(400.0, 300.0)));
         assert!(near_rect(
             view.visible(frame),
             Rect::new(0.0, 0.0, 800.0, 600.0)
@@ -404,12 +387,12 @@ mod tests {
         view.pan(frame, Point::new(100.0, 0.0));
         assert!(view.is_fit());
         view.zoom_to(frame, Point::new(400.0, 300.0), 1.0);
-        assert!(near_point(view.centre(frame), Point::new(800.0, 600.0)));
+        assert!(close(view.centre(frame), Point::new(800.0, 600.0)));
         // Dragging right shows more of the left of the image.
         view.pan(frame, Point::new(100.0, 50.0));
-        assert!(near_point(view.centre(frame), Point::new(700.0, 550.0)));
+        assert!(close(view.centre(frame), Point::new(700.0, 550.0)));
         view.pan(frame, Point::new(10_000.0, -10_000.0));
-        assert!(near_point(view.centre(frame), Point::new(400.0, 900.0)));
+        assert!(close(view.centre(frame), Point::new(400.0, 900.0)));
     }
 
     #[test]
@@ -421,9 +404,9 @@ mod tests {
         // Turned clockwise, the image's bottom is on the left, so dragging right
         // brings more of the bottom into view.
         view.pan(frame, Point::new(100.0, 0.0));
-        assert!(near_point(view.centre(frame), Point::new(800.0, 700.0)));
+        assert!(close(view.centre(frame), Point::new(800.0, 700.0)));
         let point = Point::new(123.0, 456.0);
-        assert!(near_point(
+        assert!(close(
             view.to_image(frame, view.to_client(frame, point)),
             point
         ));
@@ -444,13 +427,13 @@ mod tests {
     fn the_centre_keeps_its_relative_place_when_the_image_size_changes() {
         let mut view = View::default();
         view.zoom_to(frame(1600, 1200), Point::new(0.0, 0.0), 1.0);
-        assert!(near_point(
+        assert!(close(
             view.centre(frame(3200, 2400)),
             Point::new(800.0, 600.0)
         ));
         let mut view = View::default();
         view.zoom_to(frame(0, 0), Point::new(0.0, 0.0), 2.0);
-        assert!(near_point(view.centre(frame(0, 0)), Point::new(0.0, 0.0)));
+        assert!(close(view.centre(frame(0, 0)), Point::new(0.0, 0.0)));
     }
 
     #[test]

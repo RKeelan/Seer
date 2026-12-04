@@ -15,13 +15,13 @@
 use std::time::Duration;
 
 use windows::Win32::Graphics::Imaging::{
-    GUID_WICPixelFormat32bppPBGRA, IWICBitmapDecoder, IWICBitmapFrameDecode, IWICImagingFactory,
-    IWICMetadataQueryReader, IWICPalette, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
+    IWICBitmapDecoder, IWICBitmapFrameDecode, IWICImagingFactory, IWICMetadataQueryReader,
 };
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
 use windows::Win32::System::Variant::{VT_UI1, VT_UI2, VT_VECTOR};
-use windows::core::{PCWSTR, w};
+use windows::core::{Interface, PCWSTR, w};
 
+use crate::decode::wic;
 use crate::model::geometry::{PixelRect, PixelSize};
 
 /// The most memory an animation's frames may take. Frames past it are left
@@ -256,20 +256,7 @@ impl Gif {
         frame: &IWICBitmapFrameDecode,
         rect: PixelRect,
     ) -> windows::core::Result<Vec<u8>> {
-        // SAFETY: CreateFormatConverter has no arguments.
-        let converter = unsafe { self.factory.CreateFormatConverter() }?;
-        // SAFETY: the frame and GUID outlive the call; the frame's own
-        // palette, with its transparent entry, is used.
-        unsafe {
-            converter.Initialize(
-                frame,
-                &GUID_WICPixelFormat32bppPBGRA,
-                WICBitmapDitherTypeNone,
-                None::<&IWICPalette>,
-                0.0,
-                WICBitmapPaletteTypeCustom,
-            )
-        }?;
+        let converter = wic::to_pbgra(&self.factory, &frame.cast()?)?;
         let stride = rect.width * 4;
         let mut pixels = vec![0; stride as usize * rect.height as usize];
         // SAFETY: a null rectangle copies the whole frame, which is
@@ -337,7 +324,8 @@ fn read_value<T>(
     result
 }
 
-fn read_u16(reader: &IWICMetadataQueryReader, name: PCWSTR) -> Option<u16> {
+/// Reads an unsigned metadata value of 8 or 16 bits.
+pub(crate) fn read_u16(reader: &IWICMetadataQueryReader, name: PCWSTR) -> Option<u16> {
     read_value(reader, name, |value| {
         // SAFETY: the tag is checked before the union member it selects is
         // read.
