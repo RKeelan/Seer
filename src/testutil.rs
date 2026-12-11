@@ -746,7 +746,23 @@ impl HeadlessViewer {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        let instance = unique_instance();
+        Self::start_on(seerw, seer, &unique_instance(), args, env)
+    }
+
+    /// [`HeadlessViewer::start_with_env`] on `instance`, such as that of a
+    /// viewer that has quit.
+    pub fn start_on<I, S>(
+        seerw: &Path,
+        seer: &Path,
+        instance: &str,
+        args: I,
+        env: &[(&str, &str)],
+    ) -> Result<Self>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let instance = instance.to_owned();
         let logs = TempDir::new()?;
         let mut process = Command::new(seerw)
             .args(["--headless", "--instance", &instance])

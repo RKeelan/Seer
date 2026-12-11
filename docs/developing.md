@@ -7,6 +7,7 @@ Seer's end-to-end tests drive headless viewers through `seer.exe`, each on an in
 `seerw --headless` runs the viewer without ever showing its window or taking the focus. It answers the command line like any viewer. It is always dark and draws in software, so its screenshots are the same on every machine.
 
 - Clipboard: a headless viewer never touches it. Ctrl+C writes `clipboard.png` and `clipboard.dib` to the directory the `SEER_CLIPBOARD_DIR` environment variable names. Pasting reads that directory: the files listed one per line in `clipboard.files`, else `clipboard.png`, else the bitmap in `clipboard.dib`. Pasted folders are made in `pasted` inside it. Without the variable, copying and pasting fail.
+- Saved images: a headless viewer saves the images it has open, and reopens them when started with none, only in the directory the `SEER_SESSION_DIR` environment variable names. The variable moves an ordinary viewer's saved images too.
 - Log: a headless viewer logs only when `SEER_LOG_DIR` names a directory for the log. The variable moves an ordinary viewer's log too.
 
 ## Debug commands
