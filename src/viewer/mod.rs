@@ -8,6 +8,7 @@
 //! - [`note`]: the note field.
 //! - [`theme`]: light and dark.
 //! - [`watch`]: reloading images that change on disk.
+//! - [`session`]: saving the open images and reopening them.
 //! - [`timing`]: start-up timing.
 //! - [`log`]: the log file and panic hook.
 //!
@@ -20,6 +21,10 @@
 //! The first viewer on an instance takes the instance's mutex. A later one
 //! finds the mutex taken, hands its files to the first over the pipe, asking
 //! it to come to the foreground, and exits.
+//!
+//! A viewer started with no files reopens the images that were open when the
+//! instance's viewer last ran, unless given `--no-restore`, as `seer open` and
+//! `seer paste` start it (see [`session`]).
 //!
 //! A viewer that COM starts with `-Embedding` first takes its files from
 //! Explorer's selection (see [`execute`]), and then goes on as one started
@@ -54,6 +59,7 @@ pub mod execute;
 pub mod log;
 pub mod note;
 pub mod paste;
+pub mod session;
 pub mod theme;
 pub mod timing;
 pub mod watch;
@@ -83,6 +89,7 @@ use self::args::{RunArgs, ViewerArgs};
 use self::clipboard::{Clipboard, Copier};
 use self::note::NoteField;
 use self::paste::Paster;
+use self::session::SessionFile;
 use self::timing::Timings;
 use self::watch::{Reloads, Watcher};
 use self::window::{
@@ -101,6 +108,7 @@ use crate::model::ImageId;
 use crate::model::animation::Playback;
 use crate::model::app::{App, Config, Cursor, DecodeTarget, Effect, Input, Paste, RequestId};
 use crate::model::geometry::{PixelRect, PixelSize, Rect};
+use crate::model::session::Session;
 use crate::model::set::DiskFiles;
 use crate::protocol::{OpenFile, Reply, Request, Response};
 use crate::render::device::{Composition, Device, SwapChain, hardware_device};
@@ -198,6 +206,16 @@ fn start(args: &RunArgs) -> Result<u8> {
         if args.headless { ", headless," } else { "" },
         files.len()
     ));
+    let session = SessionFile::for_viewer(args.headless, &instance);
+    let requests = if !files.is_empty() {
+        vec![open_request(&files, !args.no_activate, select)]
+    } else if let Some(session) = session.as_ref().filter(|_| !args.no_restore) {
+        let saved = session.load();
+        log::write(format_args!("reopening {} images", saved.images.len()));
+        saved.requests(!args.no_activate)
+    } else {
+        Vec::new()
+    };
 
     let placement = window::default_placement();
     let hwnd = Arc::new(AtomicIsize::new(0));
@@ -218,8 +236,7 @@ fn start(args: &RunArgs) -> Result<u8> {
     // The decodes of shown images start at once; everything else, thumbnails
     // included, waits for the window.
     let mut early = Vec::new();
-    if !files.is_empty() {
-        let request = open_request(&files, !args.no_activate, select);
+    for request in requests.iter().cloned() {
         let input = Input::Request {
             id: COMMAND_LINE,
             request,
@@ -272,10 +289,11 @@ fn start(args: &RunArgs) -> Result<u8> {
         received,
     );
     viewer.set_clipboard(Clipboard::for_viewer(args.headless), &instance);
+    viewer.session = session;
     if !args.headless {
         viewer.visibility = Visibility::Hidden {
             activate: !args.no_activate,
-            waited: !files.is_empty(),
+            waited: !requests.is_empty(),
         };
     }
     viewer.perform(early);
@@ -601,6 +619,8 @@ struct Viewer {
     paster: Paster,
     /// Whether the window is active, which its frame shows.
     active: bool,
+    /// Where the open images are saved, if they are.
+    session: Option<SessionFile>,
 }
 
 impl Viewer {
@@ -648,6 +668,7 @@ impl Viewer {
             }),
             paster: Paster::new(move || window::post(posted_to, WM_PASTED)),
             active: false,
+            session: None,
         }
     }
 
@@ -687,6 +708,23 @@ impl Viewer {
             self.timings.forget("navigation_presented");
         }
         self.perform(effects);
+        self.save_session();
+    }
+
+    /// Saves the open images, other than pasted ones, if they changed. If
+    /// they cannot be saved, the viewer stops trying.
+    fn save_session(&mut self) {
+        let Some(file) = &mut self.session else {
+            return;
+        };
+        let pasted = self.pasted_folder.as_ref().ok();
+        let session = Session::of(self.app.set(), |path| {
+            pasted.is_none_or(|folder| !path.starts_with(folder))
+        });
+        if let Err(error) = file.save(session) {
+            log::write(format_args!("{error}; the open images are no longer saved"));
+            self.session = None;
+        }
     }
 
     fn perform(&mut self, effects: Vec<Effect>) {

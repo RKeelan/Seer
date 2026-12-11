@@ -7,6 +7,7 @@
 //! - [`view`]: zoom, pan, fit and rotation, and the conversions between client
 //!   and image coordinates.
 //! - [`marks`]: marks in image pixels.
+//! - [`session`]: the open images as saved for the next viewer to reopen.
 //! - [`app`]: the state machine that turns [`app::Input`] into state changes
 //!   and [`app::Effect`]s.
 //! - [`strip`]: the thumbnail strip's layout and scrolling.
@@ -17,6 +18,7 @@ pub mod animation;
 pub mod app;
 pub mod geometry;
 pub mod marks;
+pub mod session;
 pub mod set;
 pub mod strip;
 pub mod view;

@@ -234,12 +234,17 @@ pub fn viewer_path() -> Result<PathBuf> {
     Ok(current.with_file_name(VIEWER_EXECUTABLE))
 }
 
-/// The arguments that start a viewer on an instance.
+/// The arguments that start a viewer on an instance, without reopening the
+/// images it last had open.
 ///
 /// Without `activate` the window shows without taking the focus, so a viewer
 /// started by an agent does not interrupt the user's typing.
 pub fn viewer_arguments(instance: &InstanceName, activate: bool) -> Vec<String> {
-    let mut arguments = vec!["--instance".to_owned(), instance.to_string()];
+    let mut arguments = vec![
+        "--instance".to_owned(),
+        instance.to_string(),
+        "--no-restore".to_owned(),
+    ];
     if !activate {
         arguments.push("--no-activate".to_owned());
     }
@@ -354,10 +359,13 @@ mod tests {
     #[test]
     fn viewer_arguments_carry_the_instance_and_focus() {
         let instance = InstanceName::new("t").unwrap();
-        assert_eq!(viewer_arguments(&instance, true), ["--instance", "t"]);
+        assert_eq!(
+            viewer_arguments(&instance, true),
+            ["--instance", "t", "--no-restore"]
+        );
         assert_eq!(
             viewer_arguments(&instance, false),
-            ["--instance", "t", "--no-activate"]
+            ["--instance", "t", "--no-restore", "--no-activate"]
         );
     }
 }

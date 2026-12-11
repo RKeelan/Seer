@@ -22,9 +22,10 @@ The unzipped directory can then be deleted. To upgrade, install the new version 
 
 ### Opening images
 
-Double-click an image in Explorer, or select several and press Enter, once Seer is the default app for their type. Images selected together open in the folder's order. From a terminal, `seerw <files…>` opens images and `seerw` alone starts the viewer empty; `--no-activate` shows the window without taking the focus.
+Double-click an image in Explorer, or select several and press Enter, once Seer is the default app for their type. Images selected together open in the folder's order. From a terminal, `seerw <files…>` opens images; `--no-activate` shows the window without taking the focus.
 
-- However images arrive, they join the one window. Opening an image that is already there selects it. Closing the window forgets the images and their marks.
+- However images arrive, they join the one window. Opening an image that is already there selects it.
+- Started with no images, from the Start menu or as `seerw` alone, the viewer reopens the images that were open when it was last closed, in their groups, with the same one selected. Images whose files are gone, and pasted images, are left out. `--no-restore` starts it empty. Started with images, it opens only those. Marks, zoom and rotation are not kept.
 - A folder given to `seerw` or `seer open` stands for the images directly in it, in the order Explorer sorts them by name. Subfolders are left out, and so are images added to the folder later.
 - The images either side of the one shown are decoded ahead, so moving to one shows it at once.
 - With more than one image open, a strip of thumbnails runs along the bottom of the window, with each group bracketed under its name. Click a thumbnail to show its image, or point at it for a close button. Shift+click and Ctrl+click select several, for `G` to group.

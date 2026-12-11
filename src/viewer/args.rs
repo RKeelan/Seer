@@ -2,7 +2,7 @@
 //! cold-start path.
 //!
 //! ```text
-//! seerw [--headless] [--instance <name>] [--no-activate] [--exit-after-first-frame] [--] <files…>
+//! seerw [--headless] [--instance <name>] [--no-activate] [--no-restore] [--exit-after-first-frame] [--] <files…>
 //! seerw [--headless] [--instance <name>] [--clsid <guid>] -Embedding
 //! seerw --version
 //! ```
@@ -42,6 +42,10 @@ pub struct RunArgs {
     /// this way unless given `--activate`, so an agent never takes the focus
     /// from the user.
     pub no_activate: bool,
+    /// Start empty rather than reopening the images open when the
+    /// instance's viewer last ran. `seer open` and `seer paste` start the
+    /// viewer this way, since they send it images of their own.
+    pub no_restore: bool,
     /// Print the start-up timings and exit once the first frame is presented.
     pub exit_after_first_frame: bool,
     /// Started by COM to take the files from Explorer: `-Embedding` or
@@ -76,6 +80,7 @@ where
             "--version" => return Ok(ViewerArgs::Version),
             "--headless" => run.headless = true,
             "--no-activate" => run.no_activate = true,
+            "--no-restore" => run.no_restore = true,
             "--exit-after-first-frame" => run.exit_after_first_frame = true,
             "--instance" => run.instance = Some(value(&mut args, "--instance")?),
             "--clsid" => run.clsid = Some(value(&mut args, "--clsid")?),
@@ -132,9 +137,10 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_strs(&["--no-activate"]).unwrap(),
+            parse_strs(&["--no-activate", "--no-restore"]).unwrap(),
             ViewerArgs::Run(RunArgs {
                 no_activate: true,
+                no_restore: true,
                 ..RunArgs::default()
             })
         );

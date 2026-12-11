@@ -180,7 +180,7 @@ fn open_latency(
     runs: usize,
     headless: bool,
 ) -> Result<(), String> {
-    let viewer = Viewer::start(seerw, seer, image, headless)?;
+    let viewer = Viewer::start(seerw, seer, dir.path(), image, headless)?;
     viewer.wait_for(|timings| timings.phase("first_present").is_some())?;
 
     let mut presents = Vec::new();
@@ -241,10 +241,21 @@ struct Viewer {
 }
 
 impl Viewer {
-    fn start(seerw: &Path, seer: &Path, image: &Path, headless: bool) -> Result<Self, String> {
+    /// Starts a viewer on `image`, saving the images it has open in `dir`
+    /// rather than among the user's.
+    fn start(
+        seerw: &Path,
+        seer: &Path,
+        dir: &Path,
+        image: &Path,
+        headless: bool,
+    ) -> Result<Self, String> {
         let instance = unique_instance();
         let mut command = Command::new(seerw);
-        command.arg("--instance").arg(&instance);
+        command
+            .arg("--instance")
+            .arg(&instance)
+            .env("SEER_SESSION_DIR", dir);
         if headless {
             command.arg("--headless");
         }
