@@ -2464,7 +2464,7 @@ impl App {
         let at = self.pointer?;
         let layout = self.strip_layout()?;
         let image = layout.image_at(at)?;
-        let button = layout.close_button(image, self.images[&image].thumbnail)?;
+        let button = layout.close_button(image)?;
         let reach = strip::CLOSE_REACH * self.scale();
         let target = Rect::new(
             button.x - reach,
@@ -4879,7 +4879,7 @@ mod session_tests {
         let button = |session: &Session, image: u32| {
             let layout = session.app.strip_layout().expect("a strip");
             layout
-                .close_button(ImageId(image), None)
+                .close_button(ImageId(image))
                 .expect("a button")
                 .centre()
         };

@@ -95,23 +95,16 @@ impl Layout {
             .map(|cell| cell.image)
     }
 
-    /// The close button of `image`'s thumbnail, on whole pixels. `full` is the
-    /// image's full size, once its thumbnail is decoded. The button sits in
-    /// the picture's top-right corner, or halfway down a picture too shallow
-    /// for that. It takes the box's corner instead while there is no picture,
-    /// and when the picture is so small that the button would cover it.
-    pub fn close_button(&self, image: ImageId, full: Option<PixelSize>) -> Option<Rect> {
+    /// The close button of `image`'s thumbnail, on whole pixels, in the top-right
+    /// corner of its box, so that it is in the same place whatever the shape of
+    /// the picture.
+    pub fn close_button(&self, image: ImageId) -> Option<Rect> {
         let cell = self.cells.iter().find(|cell| cell.image == image)?.rect;
         let size = (CLOSE_SIZE * self.scale).round();
         let inset = (CLOSE_INSET * self.scale).round();
-        let picture = full
-            .map(|full| fit(full, cell))
-            .filter(|picture| picture.width.max(picture.height) >= 2.0 * size)
-            .unwrap_or(cell);
-        let inset_in = |length: f64| inset.min(((length - size) / 2.0).round());
         Some(Rect::new(
-            (picture.right() - inset_in(picture.width) - size).round(),
-            (picture.y + inset_in(picture.height)).round(),
+            (cell.right() - inset - size).round(),
+            (cell.y + inset).round(),
             size,
             size,
         ))
@@ -380,28 +373,14 @@ mod tests {
         let images = [(ImageId(1), None), (ImageId(2), None)];
         let layout = arrange(images, BOUNDS, 1.0);
         // The second box spans x from 80 to 144 and y from 540 to 588.
-        let button = |width, height| {
-            let rect = layout
-                .close_button(ImageId(2), Some(PixelSize::new(width, height)))
-                .unwrap();
-            assert_eq!((rect.width, rect.height), (12.0, 12.0));
-            (rect.x, rect.y)
-        };
-        assert_eq!(button(640, 480), (131.0, 541.0));
-        // A square picture spans x from 88 to 136.
-        assert_eq!(button(700, 700), (123.0, 541.0));
-        // A panorama is 16 high, from y 556 to 572.
-        assert_eq!(button(1600, 400), (131.0, 557.0));
-        // The button would cover an icon, so it goes in the box's corner.
-        assert_eq!(button(16, 16), (131.0, 541.0));
         assert_eq!(
-            layout.close_button(ImageId(2), None),
+            layout.close_button(ImageId(2)),
             Some(Rect::new(131.0, 541.0, 12.0, 12.0))
         );
-        assert_eq!(layout.close_button(ImageId(3), None), None);
+        assert_eq!(layout.close_button(ImageId(3)), None);
         let layout = arrange(images, BOUNDS, 2.0);
         assert_eq!(
-            layout.close_button(ImageId(1), None),
+            layout.close_button(ImageId(1)),
             Some(Rect::new(118.0, 566.0, 24.0, 24.0))
         );
     }
