@@ -874,6 +874,15 @@ enum Gesture {
     Divider {
         button: Button,
     },
+    /// Scrolling the thumbnail strip by dragging it, once the pointer has
+    /// moved far enough to count as a drag; until then, a click on `image`'s
+    /// thumbnail, if the press was on one.
+    Strip {
+        image: Option<ImageId>,
+        start: Point,
+        last: Point,
+        moved: bool,
+    },
 }
 
 impl Gesture {
@@ -883,13 +892,14 @@ impl Gesture {
             Gesture::Pan { button, .. }
             | Gesture::Draw { button, .. }
             | Gesture::Divider { button } => Some(button),
+            Gesture::Strip { .. } => Some(Button::Left),
         }
     }
 
     fn image(&self) -> Option<ImageId> {
         match *self {
             Gesture::Pan { image, .. } | Gesture::Draw { image, .. } => Some(image),
-            Gesture::Idle | Gesture::Divider { .. } => None,
+            Gesture::Idle | Gesture::Divider { .. } | Gesture::Strip { .. } => None,
         }
     }
 }
@@ -1484,12 +1494,25 @@ impl App {
             if self.banner().is_some_and(|banner| banner.contains(at)) {
                 return;
             }
-            if let Some(image) = self.strip_layout().and_then(|layout| layout.image_at(at)) {
+            if let Some(layout) = self
+                .strip_layout()
+                .filter(|layout| layout.bounds.contains(at))
+            {
+                let image = layout.image_at(at);
                 let picking = modifiers.shift || modifiers.ctrl;
-                if !picking && self.close_button().is_some_and(|(_, hot)| hot) {
-                    self.remove(image, effects);
-                } else {
-                    self.click_thumbnail(image, modifiers);
+                match image {
+                    Some(image) if picking => self.click_thumbnail(image, modifiers),
+                    Some(image) if self.close_button().is_some_and(|(_, hot)| hot) => {
+                        self.remove(image, effects);
+                    }
+                    _ => {
+                        self.gesture = Gesture::Strip {
+                            image,
+                            start: at,
+                            last: at,
+                            moved: false,
+                        };
+                    }
                 }
                 return;
             }
@@ -1563,6 +1586,23 @@ impl App {
                     current: at,
                 };
             }
+            Gesture::Strip {
+                image,
+                start,
+                last,
+                moved,
+            } => {
+                let moved = moved || distance(start, at) >= self.drag_threshold();
+                if moved && let Some(arranged) = self.arranged_strip() {
+                    self.strip.scroll_by(last.x - at.x, &arranged);
+                }
+                self.gesture = Gesture::Strip {
+                    image,
+                    start,
+                    last: if moved { at } else { last },
+                    moved,
+                };
+            }
             Gesture::Divider { .. } => {
                 let area = self.area();
                 if let Some(compare) = &mut self.compare
@@ -1587,6 +1627,11 @@ impl App {
                 moved: false,
                 ..
             } => self.click(image, at),
+            Gesture::Strip {
+                image: Some(image),
+                moved: false,
+                ..
+            } => self.click_thumbnail(image, Modifiers::default()),
             Gesture::Draw { image, start, .. } => {
                 if distance(start, at) < self.drag_threshold() {
                     self.click(image, at);
@@ -2358,7 +2403,9 @@ impl App {
 
     fn cursor(&self) -> Cursor {
         match self.gesture {
-            Gesture::Pan { moved: true, .. } => return Cursor::Move,
+            Gesture::Pan { moved: true, .. } | Gesture::Strip { moved: true, .. } => {
+                return Cursor::Move;
+            }
             Gesture::Divider { .. } => return Cursor::SizeWestEast,
             Gesture::Draw { .. } => return Cursor::Crosshair,
             _ => {}
@@ -5471,7 +5518,29 @@ mod session_tests {
         let layout = session.app.strip_layout().unwrap();
         let gap = layout.cells[20].rect.right() + 4.0;
         session.down(Button::Left, gap, 560.0);
+        session.up(Button::Left, gap, 560.0);
         assert_eq!(session.selected(), Some(25));
+
+        // Dragging the strip scrolls it with the pointer, from a thumbnail or
+        // a gap, without selecting anything.
+        let start = |session: &Session| session.app.strip_layout().unwrap().cells[0].rect.x;
+        let before = start(&session);
+        let cell = layout.cells[20].rect;
+        session.drag(Button::Left, (cell.x + 1.0, 560.0), (cell.x + 101.0, 560.0));
+        assert_eq!(start(&session), before + 100.0);
+        assert_eq!(session.selected(), Some(25));
+        session.down(Button::Left, gap, 560.0);
+        session.move_to(gap - 50.0, 560.0);
+        assert_eq!(session.app.cursor(), Cursor::Move);
+        session.up(Button::Left, gap - 50.0, 560.0);
+        assert_eq!(start(&session), before + 50.0);
+        // A press that moves less than a drag still selects.
+        let cell = session.app.strip_layout().unwrap().cells[20].rect;
+        session.down(Button::Left, cell.x + 1.0, 560.0);
+        session.move_to(cell.x + 2.0, 560.0);
+        session.up(Button::Left, cell.x + 2.0, 560.0);
+        assert_eq!(start(&session), before + 50.0);
+        assert_eq!(session.selected(), Some(21));
     }
 
     #[test]
