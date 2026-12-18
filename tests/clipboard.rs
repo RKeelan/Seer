@@ -114,7 +114,7 @@ fn svg_documents_are_copied_at_their_own_size() {
     )
     .unwrap();
     let viewer = viewer(&path, Some(&sink));
-    viewer.input(&[r#"{"type":"key","key":"plus"}"#, CTRL_C]);
+    viewer.input(&[r#"{"type":"key","key":"plus","ctrl":true}"#, CTRL_C]);
     let (png, _) = copied(&sink);
     let halves = Pixels::from_fn(40, 20, |x, _| if x < 20 { Rgba::RED } else { Rgba::BLUE });
     assert_similar(&halves, &png, 2);

@@ -1747,7 +1747,10 @@ mod tests {
         viewer.resize(PixelSize::new(200, 100));
         viewer.resize(PixelSize::new(0, 0));
         assert_eq!(viewer.graphics.swap_chain.size(), PixelSize::new(200, 100));
-        viewer.input(key(Key::Char('1')));
+        viewer.input(Input::Key {
+            key: Key::Char('0'),
+            modifiers: Modifiers::CTRL,
+        });
         assert_eq!(viewer.cursor(), Cursor::Arrow);
         viewer.timer(WAKE_TIMER);
         viewer.timer(SHOW_TIMER);

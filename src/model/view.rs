@@ -19,7 +19,8 @@ use crate::model::geometry::{PixelSize, Point, Rect, Rotation, Size, Transform};
 /// The largest zoom: one image pixel to 64 client pixels.
 pub const MAX_ZOOM: f64 = 64.0;
 
-/// The factor one zoom key press, or one notch of the wheel, zooms by.
+/// The factor one zoom key press, or one notch of the wheel with Ctrl, zooms
+/// by.
 pub const ZOOM_STEP: f64 = 1.25;
 
 /// The smallest fit zoom, for degenerate sizes.
@@ -177,6 +178,13 @@ impl View {
     pub fn fit(&mut self) {
         self.fit = true;
         self.centre = Point::new(0.5, 0.5);
+    }
+
+    /// Takes another view's zoom and position, keeping this one's rotation.
+    pub fn restore_zoom(&mut self, other: &View) {
+        self.fit = other.fit;
+        self.zoom = other.zoom;
+        self.centre = other.centre;
     }
 
     /// Multiplies the zoom by `factor`, keeping the image point under `at`
