@@ -31,10 +31,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
     TranslateMessage, WINDOW_EX_STYLE, WM_APP, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
     WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCACTIVATE, WM_PAINT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
-    WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP,
-    WS_OVERLAPPEDWINDOW,
+    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCACTIVATE, WM_PAINT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_SETCURSOR, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSEXW,
+    WS_EX_NOREDIRECTIONBITMAP, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -405,7 +405,8 @@ fn point_from(lparam: LPARAM) -> Point {
     Point::new(f64::from(x), f64::from(y))
 }
 
-/// The wheel's movement in a `WM_MOUSEWHEEL`'s `wparam`, in notches.
+/// The wheel's movement in a `WM_MOUSEWHEEL`'s or `WM_MOUSEHWHEEL`'s
+/// `wparam`, in notches.
 fn wheel_notches(wparam: WPARAM) -> f64 {
     let delta = ((wparam.0 >> 16) & 0xFFFF) as u16 as i16;
     f64::from(delta) / WHEEL_NOTCH
@@ -419,6 +420,7 @@ fn modifiers() -> Modifiers {
         ctrl: held(VK_CONTROL),
         shift: held(VK_SHIFT),
         alt: held(VK_MENU),
+        space: held(VK_SPACE),
     }
 }
 
@@ -529,7 +531,7 @@ fn input_for(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Vec<In
             vec![Input::PointerMove { at }]
         }
         (WM_MOUSELEAVE, _) => vec![Input::PointerLeave],
-        (WM_MOUSEWHEEL, _) => {
+        (WM_MOUSEWHEEL | WM_MOUSEHWHEEL, _) => {
             // The wheel's position is in screen coordinates.
             let mut point = POINT {
                 x: at.x as i32,
@@ -540,6 +542,8 @@ fn input_for(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Vec<In
             vec![Input::Wheel {
                 at: Point::new(f64::from(point.x), f64::from(point.y)),
                 delta: wheel_notches(wparam),
+                horizontal: message == WM_MOUSEHWHEEL,
+                modifiers,
             }]
         }
         _ => Vec::new(),
@@ -641,7 +645,7 @@ extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: L
                 WM_KEYDOWN | WM_CHAR | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK
                 | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_RBUTTONDBLCLK | WM_MBUTTONDOWN
                 | WM_MBUTTONUP | WM_MBUTTONDBLCLK | WM_MOUSEMOVE | WM_MOUSELEAVE
-                | WM_MOUSEWHEEL => {
+                | WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
                     let inputs = input_for(hwnd, message, wparam, lparam);
                     if inputs.is_empty() {
                         return None;
@@ -909,8 +913,10 @@ mod tests {
         send(&window, WM_RBUTTONUP, 0, at);
         send(&window, WM_LBUTTONDBLCLK, 0, at);
         send(&window, WM_LBUTTONUP, 0, at);
-        // One notch away from the user, at the screen's origin.
+        // One notch away from the user, then one tilted right, at the
+        // screen's origin.
         send(&window, WM_MOUSEWHEEL, 120 << 16, 0);
+        send(&window, WM_MOUSEHWHEEL, 120 << 16, 0);
         let log = log.borrow();
         let expected = [
             r#"{"type":"key","key":"right"}"#,
@@ -930,12 +936,18 @@ mod tests {
                 .replace(r#","ctrl":true"#, "")
                 .replace(r#","shift":true"#, "")
                 .replace(r#","alt":true"#, "")
+                .replace(r#","space":true"#, "")
         };
         let entries: Vec<String> = log.0.iter().map(strip).collect();
         assert_eq!(entries[..expected.len()], expected);
-        assert!(entries[expected.len()].starts_with(r#"{"type":"wheel""#));
-        assert!(entries[expected.len()].contains(r#""delta":1.0"#));
-        assert_eq!(entries.len(), expected.len() + 1);
+        let wheels = &entries[expected.len()..];
+        assert_eq!(wheels.len(), 2);
+        for wheel in wheels {
+            assert!(wheel.starts_with(r#"{"type":"wheel""#));
+            assert!(wheel.contains(r#""delta":1.0"#));
+        }
+        assert!(!wheels[0].contains("horizontal"));
+        assert!(wheels[1].contains(r#""horizontal":true"#));
     }
 
     #[test]

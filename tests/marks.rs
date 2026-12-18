@@ -145,7 +145,7 @@ fn marks_are_reported_in_image_pixels_at_any_zoom_and_rotation() {
     assert!(shot.get(100, 50).near(Rgba::GREEN, 8));
 
     // At 100%, the client area's top-left is the image's (64, 48).
-    viewer.input(&[r#"{"type":"key","key":"1"}"#]);
+    viewer.input(&[r#"{"type":"key","key":"0","ctrl":true}"#]);
     mark(&viewer, (10.0, 10.0), (30.0, 20.0), "actual size");
     // Turned clockwise, a drag right and down runs down and left in the
     // image, from the middle, which stays put.
@@ -154,7 +154,7 @@ fn marks_are_reported_in_image_pixels_at_any_zoom_and_rotation() {
     // At 125% and turned half round, a drag runs up and left, and partly
     // covered pixels are included.
     viewer.input(&[
-        r#"{"type":"key","key":"plus"}"#,
+        r#"{"type":"key","key":"plus","ctrl":true}"#,
         r#"{"type":"key","key":"r"}"#,
     ]);
     mark(&viewer, (75.0, 54.0), (95.0, 69.0), "zoomed");

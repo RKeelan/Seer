@@ -41,12 +41,13 @@ Seer reads JPEG, PNG, BMP, TIFF, ICO, JPEG XR, GIF and SVG, plus WebP, HEIC, AVI
 
 ### Keys and mouse
 
-`?` or F1 shows a list of the keys in the viewer.
+`?` or F1 shows a list of the keys in the viewer. Zooming and panning follow Paint.NET's controls.
 
 - Arrow keys, Page Up, Page Down: previous or next image. Home and End: first or last.
-- Wheel, touchpad pinch, `+` and `-`: zoom. From 400% up, pixels are drawn as sharp squares. A pinch on a touchscreen does nothing.
-- `0`: fit to the window, never enlarging a small image. `1`: show at 100%.
-- Drag with the left or middle button: pan.
+- Ctrl+wheel, touchpad pinch, Ctrl+`+` and Ctrl+`-`: zoom. From 400% up, pixels are drawn as sharp squares. A pinch on a touchscreen does nothing.
+- Ctrl+B: fit to the window, never enlarging a small image. Pressed again, it returns to the zoom and position from before. Ctrl+0: show at 100%.
+- Wheel: scroll up and down. Shift+wheel, or tilting the wheel: scroll left and right.
+- Drag with the left or middle button, or with Space held, any button: pan. Space with an arrow key scrolls that way, and Space+Ctrl with an arrow key ten times as far.
 - `R`, Shift+`R`: turn the view clockwise or anticlockwise. The file is never changed.
 - Delete, Ctrl+W: close the image. With a mark selected, Delete removes the mark.
 - Ctrl+C: copy the image at full resolution, or with a mark selected, the part it covers, with any transparency.

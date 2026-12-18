@@ -92,14 +92,21 @@ pub enum Input {
         /// Where.
         at: Point,
     },
-    /// The mouse wheel turned, or a precision touchpad scrolled. A pinch on
-    /// a touchpad arrives as a wheel with Ctrl held.
+    /// The mouse wheel turned or tilted, or a precision touchpad scrolled. A
+    /// pinch on a touchpad arrives as a wheel with Ctrl held.
     Wheel {
         /// Where the pointer was.
         at: Point,
-        /// How far, in notches; positive is away from the user. Touchpads
-        /// send fractions of a notch.
+        /// How far, in notches. Turning the wheel away from the user, or
+        /// tilting it right, is positive. Touchpads send fractions of a notch.
         delta: f64,
+        /// Whether the wheel tilted, or a touchpad scrolled sideways, rather
+        /// than turned.
+        #[serde(default, skip_serializing_if = "is_false")]
+        horizontal: bool,
+        /// The modifier keys held.
+        #[serde(flatten)]
+        modifiers: Modifiers,
     },
     /// Zoom by `scale` about `at`. The window never sends this; `seer debug
     /// input` uses it to set an exact zoom.
@@ -418,7 +425,7 @@ pub enum Button {
 }
 
 /// The modifier keys held during an input. Serialised as optional `ctrl`,
-/// `shift` and `alt` booleans, present only when true.
+/// `shift`, `alt` and `space` booleans, present only when true.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Modifiers {
@@ -431,6 +438,9 @@ pub struct Modifiers {
     /// Alt.
     #[serde(skip_serializing_if = "is_false")]
     pub alt: bool,
+    /// The space bar, which makes a drag pan whichever button it uses.
+    #[serde(skip_serializing_if = "is_false")]
+    pub space: bool,
 }
 
 impl Modifiers {
@@ -439,18 +449,21 @@ impl Modifiers {
         ctrl: false,
         shift: false,
         alt: false,
+        space: false,
     };
     /// Ctrl alone.
     pub const CTRL: Modifiers = Modifiers {
         ctrl: true,
         shift: false,
         alt: false,
+        space: false,
     };
     /// Shift alone.
     pub const SHIFT: Modifiers = Modifiers {
         ctrl: false,
         shift: true,
         alt: false,
+        space: false,
     };
 }
 
@@ -672,13 +685,14 @@ pub const fn frame_colours(dark: bool, active: bool) -> FrameColours {
 pub const SHORTCUTS_TITLE: &str = "Keyboard shortcuts";
 
 /// The list of shortcuts that `?` and F1 show: the keys, and what they do.
-pub const SHORTCUTS: [(&str, &str); 18] = [
+pub const SHORTCUTS: [(&str, &str); 19] = [
     ("← → ↑ ↓, Page Up, Page Down", "Previous or next image"),
     ("Home, End", "First or last image"),
-    ("Wheel, pinch, + −", "Zoom"),
-    ("0", "Fit to window"),
-    ("1", "Actual size"),
-    ("Drag", "Pan"),
+    ("Ctrl+Wheel, pinch, Ctrl++, Ctrl+−", "Zoom"),
+    ("Ctrl+B", "Zoom to window"),
+    ("Ctrl+0", "Actual size"),
+    ("Wheel, Shift+Wheel", "Scroll up and down, left and right"),
+    ("Drag, Space+drag, Space+arrow keys", "Pan"),
     ("R, Shift+R", "Rotate clockwise, anticlockwise"),
     (
         "Delete, Ctrl+W",
@@ -717,6 +731,12 @@ const FRAME: Duration = Duration::from_millis(16);
 const DRAG_THRESHOLD: f64 = 4.0;
 /// The zoom from which pixels are drawn as squares so they can be inspected.
 const NEAREST_FROM: f64 = 4.0;
+/// How far, in pixels at 100% scale, one notch of the wheel scrolls the
+/// image.
+const WHEEL_SCROLL: f64 = 100.0;
+/// How far, in pixels at 100% scale, Space with an arrow key scrolls the
+/// image.
+const KEY_SCROLL: f64 = 20.0;
 
 /// The fill of the banner shown while an agent waits for marks, and the
 /// Done button's text: a deep green, the same in both themes.
@@ -776,6 +796,9 @@ pub struct App {
     pointer: Option<Point>,
     waiters: Vec<Waiter>,
     zoom_changed: Option<Instant>,
+    /// The image Ctrl+B last fitted, and its view before then, for a second
+    /// Ctrl+B to return to.
+    before_fit: Option<(ImageId, View)>,
     /// What the readout shows in place of the zoom, such as the result of a
     /// copy, and since when.
     notice: Option<(String, Instant)>,
@@ -954,6 +977,7 @@ impl App {
             pointer: None,
             waiters: Vec::new(),
             zoom_changed: None,
+            before_fit: None,
             notice: None,
             copy: None,
             pasted: HashSet::new(),
@@ -1026,7 +1050,12 @@ impl App {
             Input::PointerLeave => self.pointer = None,
             Input::PointerUp { button, at } => self.pointer_up(button, at),
             Input::DoubleClick { button, at } => self.double_click(button, at),
-            Input::Wheel { at, delta } => self.wheel(at, delta),
+            Input::Wheel {
+                at,
+                delta,
+                horizontal,
+                modifiers,
+            } => self.wheel(at, delta, horizontal, modifiers),
             Input::Pinch { at, scale } => self.zoom_at(at, scale),
             Input::NoteText { text } => {
                 if let Some(note) = &mut self.note {
@@ -1197,6 +1226,10 @@ impl App {
         if std::mem::take(&mut self.shortcuts) && key == Key::Escape {
             return;
         }
+        if modifiers.space && matches!(key, Key::Left | Key::Right | Key::Up | Key::Down) {
+            self.pan_key(key, modifiers.ctrl);
+            return;
+        }
         if modifiers.ctrl {
             match key {
                 Key::Enter => self.finish_marking(effects),
@@ -1210,7 +1243,8 @@ impl App {
                         activate: true,
                     },
                 }),
-                Key::Plus | Key::Minus | Key::Char('0') | Key::Char('1') => self.zoom_key(key),
+                Key::Plus | Key::Minus | Key::Char('0') => self.zoom_key(key),
+                Key::Char('b') => self.toggle_fit(),
                 _ => {}
             }
             return;
@@ -1231,7 +1265,6 @@ impl App {
                 None => self.close_selected(effects),
             },
             Key::Escape => self.escape(),
-            Key::Plus | Key::Minus | Key::Char('0') | Key::Char('1') => self.zoom_key(key),
             Key::Char('r') => {
                 if let Some(image) = self.set.selected() {
                     let view = self.view_mut(image);
@@ -1287,25 +1320,92 @@ impl App {
         }
     }
 
+    /// Ctrl with `+` or `-` zooms in or out, and Ctrl+0 shows the image at
+    /// 100%.
     fn zoom_key(&mut self, key: Key) {
         self.change_zoom(None, |view, frame, at| match key {
             Key::Plus => view.zoom_about(frame, at, ZOOM_STEP),
             Key::Minus => view.zoom_about(frame, at, 1.0 / ZOOM_STEP),
-            Key::Char('0') => view.fit(),
             _ => view.zoom_to(frame, at, 1.0),
         });
     }
 
-    /// The wheel scrolls the strip when over it, and zooms elsewhere.
-    fn wheel(&mut self, at: Point, delta: f64) {
+    /// Ctrl+B fits the selected image to the window, or if it is already
+    /// fitted, returns it to the zoom and position it had before Ctrl+B
+    /// fitted it.
+    fn toggle_fit(&mut self) {
+        let Some(image) = self.set.selected() else {
+            return;
+        };
+        let before = self
+            .before_fit
+            .take()
+            .filter(|(fitted, _)| *fitted == image)
+            .map(|(_, view)| view);
+        let fitted = self.view(image).is_fit();
+        if !fitted {
+            self.before_fit = Some((image, *self.view(image)));
+        }
+        self.change_zoom(None, |view, _, _| match (fitted, before) {
+            (false, _) => view.fit(),
+            (true, Some(before)) => view.restore_zoom(&before),
+            (true, None) => {}
+        });
+    }
+
+    /// Space with an arrow key scrolls the selected image that way, and with
+    /// Ctrl too, ten times as far.
+    fn pan_key(&mut self, key: Key, far: bool) {
+        let Some((pane, frame)) = self
+            .selected_pane()
+            .and_then(|pane| self.frame(&pane).map(|frame| (pane, frame)))
+        else {
+            return;
+        };
+        let distance = KEY_SCROLL * self.scale() * if far { 10.0 } else { 1.0 };
+        // Scrolling right moves the image left.
+        let delta = match key {
+            Key::Left => Point::new(distance, 0.0),
+            Key::Right => Point::new(-distance, 0.0),
+            Key::Up => Point::new(0.0, distance),
+            _ => Point::new(0.0, -distance),
+        };
+        self.view_mut(pane.image).pan(frame, delta);
+    }
+
+    /// The wheel scrolls the strip when over it. Elsewhere it scrolls the
+    /// image under the pointer: up and down, or with Shift or when tilted,
+    /// left and right. With Ctrl it zooms about the pointer.
+    fn wheel(&mut self, at: Point, delta: f64, horizontal: bool, modifiers: Modifiers) {
         if let Some(arranged) = self.arranged_strip()
             && arranged.bounds.contains(at)
         {
             let step = strip::THUMBNAIL_WIDTH * self.scale();
-            self.strip.scroll_by(-delta * step, &arranged);
+            let delta = if horizontal { delta } else { -delta };
+            self.strip.scroll_by(delta * step, &arranged);
             return;
         }
-        self.zoom_at(at, ZOOM_STEP.powf(delta));
+        if modifiers.ctrl {
+            self.zoom_at(at, ZOOM_STEP.powf(delta));
+            return;
+        }
+        let Some((pane, frame)) = self
+            .pane_at(at)
+            .and_then(|pane| self.frame(&pane).map(|frame| (pane, frame)))
+        else {
+            return;
+        };
+        // Turning the wheel away scrolls up, which moves the image down, and
+        // with Shift scrolls left; tilting it right scrolls right.
+        let distance = delta * WHEEL_SCROLL * self.scale();
+        let delta = if horizontal {
+            Point::new(-distance, 0.0)
+        } else if modifiers.shift {
+            Point::new(distance, 0.0)
+        } else {
+            Point::new(0.0, distance)
+        };
+        self.view_mut(pane.image).pan(frame, delta);
     }
 
     fn zoom_at(&mut self, at: Point, factor: f64) {
@@ -1505,7 +1605,8 @@ impl App {
         let Some(pane) = self.pane_at(at) else {
             return;
         };
-        let draw = button == Button::Right || (button == Button::Left && self.mark_mode);
+        let draw = !modifiers.space
+            && (button == Button::Right || (button == Button::Left && self.mark_mode));
         if !draw {
             self.gesture = Gesture::Pan {
                 button,
@@ -3118,6 +3219,21 @@ mod tests {
             Input::Wheel {
                 at: Point::new(5.0, 6.0),
                 delta: -1.0,
+                horizontal: false,
+                modifiers: Modifiers::CTRL,
+            }
+        );
+        let input: Input = serde_json::from_str(
+            r#"{"type":"wheel","at":{"x":5,"y":6},"delta":1,"horizontal":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            input,
+            Input::Wheel {
+                at: Point::new(5.0, 6.0),
+                delta: 1.0,
+                horizontal: true,
+                modifiers: Modifiers::NONE,
             }
         );
 
@@ -3573,16 +3689,18 @@ mod session_tests {
         assert!(view.fit);
         assert_eq!(view.zoom, 0.5);
         assert_eq!(view.visible, Rect::new(0.0, 0.0, 1600.0, 1200.0));
-        session.key(Key::Char('1'));
+        session.key_with(Key::Char('0'), Modifiers::CTRL);
         let view = session.view();
         assert_eq!((view.zoom, view.fit), (1.0, false));
         assert_eq!(view.visible, Rect::new(400.0, 300.0, 800.0, 600.0));
         session.send(Input::Wheel {
             at: Point::new(400.0, 300.0),
             delta: 1.0,
+            horizontal: false,
+            modifiers: Modifiers::CTRL,
         });
         assert_eq!(session.view().zoom, ZOOM_STEP);
-        session.key(Key::Char('0'));
+        session.key_with(Key::Char('b'), Modifiers::CTRL);
         assert!(session.view().fit);
 
         // Mark: drag, type a note, keep it.
@@ -3939,7 +4057,10 @@ mod session_tests {
         });
         assert_eq!(decodes(&effects).asked, [(2, full, true)]);
         // Nothing is asked for twice.
-        assert_eq!(decodes(&session.key(Key::Char('1'))), Decodes::default());
+        assert_eq!(
+            decodes(&session.key_with(Key::Char('0'), Modifiers::CTRL)),
+            Decodes::default()
+        );
 
         // Moving to it asks for its full decode at once in place of the
         // queued one, and decodes the next neighbour ahead.
@@ -4360,7 +4481,7 @@ mod session_tests {
         assert!(texts(&scene).contains(&"a".to_string()));
 
         // At 100%, the window's top-left is the image's (400, 300).
-        session.key(Key::Char('1'));
+        session.key_with(Key::Char('0'), Modifiers::CTRL);
         session.mark((0.0, 0.0), (100.0, 50.0), "b");
         // Turned clockwise, a drag right and down runs down and left in the
         // image.
@@ -4392,6 +4513,8 @@ mod session_tests {
         let effects = session.send(Input::Wheel {
             at: Point::new(400.0, 300.0),
             delta: 1.0,
+            horizontal: false,
+            modifiers: Modifiers::CTRL,
         });
         assert!(
             effects
@@ -4580,7 +4703,7 @@ mod session_tests {
     #[test]
     fn dragging_pans_and_a_second_button_is_ignored() {
         let mut session = three_images();
-        session.key(Key::Char('1'));
+        session.key_with(Key::Char('0'), Modifiers::CTRL);
         session.down(Button::Left, 400.0, 300.0);
         // A small movement is not yet a drag.
         assert!(session.move_to(402.0, 300.0).is_empty());
@@ -4618,16 +4741,149 @@ mod session_tests {
         assert!(session.app.marks().is_empty());
     }
 
+    fn wheel(session: &mut Session, delta: f64, horizontal: bool, modifiers: Modifiers) {
+        session.send(Input::Wheel {
+            at: Point::new(400.0, 300.0),
+            delta,
+            horizontal,
+            modifiers,
+        });
+    }
+
+    #[test]
+    fn the_wheel_scrolls_and_ctrl_wheel_zooms() {
+        let mut session = three_images();
+        // A fitted image has nowhere to scroll to.
+        wheel(&mut session, -1.0, false, Modifiers::NONE);
+        assert!(session.view().fit);
+        session.key_with(Key::Char('0'), Modifiers::CTRL);
+        let start = session.view().visible;
+        // Turning the wheel towards the user scrolls down.
+        wheel(&mut session, -1.0, false, Modifiers::NONE);
+        let visible = session.view().visible;
+        assert_eq!((visible.x, visible.y), (start.x, start.y + WHEEL_SCROLL));
+        // With Shift, turning it away scrolls left.
+        wheel(&mut session, 1.0, false, Modifiers::SHIFT);
+        let visible = session.view().visible;
+        assert_eq!(
+            (visible.x, visible.y),
+            (start.x - WHEEL_SCROLL, start.y + WHEEL_SCROLL)
+        );
+        // Tilting it right scrolls right.
+        wheel(&mut session, 2.0, true, Modifiers::NONE);
+        let visible = session.view().visible;
+        assert_eq!(
+            (visible.x, visible.y),
+            (start.x + WHEEL_SCROLL, start.y + WHEEL_SCROLL)
+        );
+        assert_eq!(session.view().zoom, 1.0);
+        wheel(&mut session, 1.0, false, Modifiers::CTRL);
+        assert_eq!(session.view().zoom, ZOOM_STEP);
+    }
+
+    #[test]
+    fn ctrl_b_fits_and_a_second_press_returns_to_the_zoom_before() {
+        let mut session = three_images();
+        // Pressed on a fitted image with nothing to return to, it does nothing.
+        session.key_with(Key::Char('b'), Modifiers::CTRL);
+        assert!(session.view().fit);
+        session.key_with(Key::Char('0'), Modifiers::CTRL);
+        wheel(&mut session, -2.0, false, Modifiers::NONE);
+        let before = session.view();
+        session.key_with(Key::Char('b'), Modifiers::CTRL);
+        assert!(session.view().fit);
+        session.key_with(Key::Char('b'), Modifiers::CTRL);
+        assert_eq!(session.view(), before);
+        // What it returns to belongs to the image it fitted.
+        session.key_with(Key::Char('b'), Modifiers::CTRL);
+        session.key(Key::Right);
+        session.key(Key::Left);
+        session.key_with(Key::Char('b'), Modifiers::CTRL);
+        assert_eq!(session.view(), before);
+        session.key_with(Key::Char('b'), Modifiers::CTRL);
+        session.key(Key::Right);
+        session.key_with(Key::Char('b'), Modifiers::CTRL);
+        assert!(session.view().fit);
+    }
+
+    #[test]
+    fn space_with_the_arrow_keys_scrolls_and_does_not_navigate() {
+        let mut session = three_images();
+        session.key_with(Key::Char('0'), Modifiers::CTRL);
+        let start = session.view().visible;
+        let space = Modifiers {
+            space: true,
+            ..Modifiers::NONE
+        };
+        session.key_with(Key::Right, space);
+        session.key_with(Key::Down, space);
+        session.key_with(Key::Down, space);
+        let visible = session.view().visible;
+        assert!((visible.x - start.x - KEY_SCROLL).abs() < 1e-9);
+        assert!((visible.y - start.y - 2.0 * KEY_SCROLL).abs() < 1e-9);
+        // With Ctrl too, ten times as far.
+        session.key_with(
+            Key::Left,
+            Modifiers {
+                ctrl: true,
+                ..space
+            },
+        );
+        session.key_with(Key::Up, space);
+        let visible = session.view().visible;
+        assert!((visible.x - start.x + 9.0 * KEY_SCROLL).abs() < 1e-9);
+        assert!((visible.y - start.y - KEY_SCROLL).abs() < 1e-9);
+        assert_eq!(session.selected(), Some(1));
+    }
+
+    #[test]
+    fn space_drag_pans_with_either_button() {
+        let mut session = three_images();
+        session.key_with(Key::Char('0'), Modifiers::CTRL);
+        let space = Modifiers {
+            space: true,
+            ..Modifiers::NONE
+        };
+        let start = session.view().visible;
+        for button in [Button::Right, Button::Left] {
+            session.send(Input::PointerDown {
+                button,
+                at: Point::new(400.0, 300.0),
+                modifiers: space,
+            });
+            session.move_to(390.0, 300.0);
+            session.up(button, 390.0, 300.0);
+        }
+        assert!(session.marks().is_empty());
+        assert!((session.view().visible.x - start.x - 20.0).abs() < 1e-9);
+        // In mark mode, a left drag draws, but not with Space held.
+        session.key(Key::Char('m'));
+        session.send(Input::PointerDown {
+            button: Button::Left,
+            at: Point::new(400.0, 300.0),
+            modifiers: space,
+        });
+        session.move_to(390.0, 300.0);
+        session.up(Button::Left, 390.0, 300.0);
+        assert!(session.marks().is_empty());
+        assert!((session.view().visible.x - start.x - 30.0).abs() < 1e-9);
+    }
+
     #[test]
     fn zoom_keys_and_pinch() {
         let mut session = three_images();
-        session.key(Key::Plus);
+        session.key_with(Key::Plus, Modifiers::CTRL);
         assert_eq!(session.view().zoom, 0.5 * ZOOM_STEP);
         session.key_with(Key::Minus, Modifiers::CTRL);
         assert!(session.view().fit);
-        session.key_with(Key::Char('1'), Modifiers::CTRL);
-        assert_eq!(session.view().zoom, 1.0);
+        // Without Ctrl, the zoom keys do nothing.
+        for key in [Key::Plus, Key::Minus, Key::Char('0'), Key::Char('1')] {
+            session.key(key);
+            assert!(session.view().fit);
+        }
         session.key_with(Key::Char('0'), Modifiers::CTRL);
+        assert_eq!(session.view().zoom, 1.0);
+        session.key_with(Key::Char('b'), Modifiers::CTRL);
         assert!(session.view().fit);
         session.send(Input::Pinch {
             at: Point::new(0.0, 0.0),
@@ -4659,6 +4915,8 @@ mod session_tests {
         session.send(Input::Wheel {
             at: Point::new(400.0, 300.0),
             delta: 20.0,
+            horizontal: false,
+            modifiers: Modifiers::CTRL,
         });
         assert!(session.app.scene().items.iter().any(|item| matches!(
             item,
@@ -4673,7 +4931,7 @@ mod session_tests {
     fn the_zoom_readout_fades_in_and_out() {
         let mut session = three_images();
         assert_eq!(session.readout(), None);
-        let effects = session.key(Key::Char('1'));
+        let effects = session.key_with(Key::Char('0'), Modifiers::CTRL);
         assert!(effects.contains(&Effect::WakeAfter { ms: 16 }));
         assert_eq!(session.readout(), Some(("100%".to_string(), 0.0)));
 
@@ -4691,7 +4949,7 @@ mod session_tests {
                 .any(|effect| matches!(effect, Effect::WakeAfter { .. }))
         );
         // A second zoom starts the readout again.
-        let effects = session.key(Key::Plus);
+        let effects = session.key_with(Key::Plus, Modifiers::CTRL);
         assert!(effects.contains(&Effect::WakeAfter { ms: 16 }));
         assert_eq!(session.readout(), Some(("125%".to_string(), 0.0)));
 
@@ -4713,12 +4971,12 @@ mod session_tests {
         assert_eq!(session.readout(), None);
         assert!(session.app.zoom_changed.is_none());
 
-        // Fitting an image already fitted does not show the readout again.
-        session.key(Key::Char('0'));
+        // Zooming out from a fitted image does not show the readout again.
+        session.key_with(Key::Char('b'), Modifiers::CTRL);
         let changed = session.app.zoom_changed;
         assert!(changed.is_some());
         session.wait(10);
-        session.key(Key::Char('0'));
+        session.key_with(Key::Minus, Modifiers::CTRL);
         assert_eq!(session.app.zoom_changed, changed);
     }
 
@@ -5128,6 +5386,8 @@ mod session_tests {
         session.send(Input::Wheel {
             at: Point::new(600.0, 300.0),
             delta: 3.0,
+            horizontal: false,
+            modifiers: Modifiers::CTRL,
         });
         let view = session.view();
         assert!(!view.fit);
@@ -5154,7 +5414,7 @@ mod session_tests {
         // Leaving compare view with C keeps the shared view.
         session.key(Key::End);
         session.key(Key::Char('c'));
-        session.key(Key::Char('1'));
+        session.key_with(Key::Char('0'), Modifiers::CTRL);
         session.key(Key::Char('c'));
         assert_eq!(session.list().compare, None);
         assert_eq!(session.view().zoom, 1.0);
@@ -5464,6 +5724,8 @@ mod session_tests {
         let effects = session.send(Input::Wheel {
             at: Point::new(400.0, 560.0),
             delta: 3.0,
+            horizontal: false,
+            modifiers: Modifiers::CTRL,
         });
         assert_eq!(thumbnails_asked(&effects), [17, 18, 19]);
         assert_eq!(session.view().zoom, zoom);
@@ -5558,7 +5820,7 @@ mod session_tests {
         session.send(Input::CopyFailed);
         assert_eq!(session.readout_text().as_deref(), Some(COPY_FAILED));
         // A zoom replaces the notice, and a notice the zoom.
-        session.key(Key::Char('1'));
+        session.key_with(Key::Char('0'), Modifiers::CTRL);
         assert_eq!(session.readout_text().as_deref(), Some("100%"));
         session.send(Input::Copied { size });
         assert_eq!(

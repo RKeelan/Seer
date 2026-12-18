@@ -144,7 +144,7 @@ fn a_group_opened_with_compare_shows_two_up_tiles_with_one_shared_zoom() {
     assert!(!shot.get(132, 100).near(ACCENT, 8));
 
     // Zooming in zooms both tiles alike.
-    key(&viewer, "plus");
+    viewer.input(&[r#"{"type":"key","key":"plus","ctrl":true}"#]);
     let zoom = viewer.list().view.unwrap().zoom;
     assert!(zoom > 1.0);
     let shot = viewer.screenshot(&dir.join("tiles-zoomed.png"));
@@ -304,7 +304,7 @@ fn the_split_view_divides_two_images_with_a_line_the_user_drags() {
     );
 
     // Zooming zooms both sides alike, about the middle of the area.
-    key(&viewer, "plus");
+    viewer.input(&[r#"{"type":"key","key":"plus","ctrl":true}"#]);
     let zoom = viewer.list().view.unwrap().zoom;
     let shot = viewer.screenshot(&dir.join("split-zoomed.png"));
     let red = extent(&shot, whole, Rgba::RED).unwrap();
