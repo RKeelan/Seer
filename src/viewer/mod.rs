@@ -242,22 +242,7 @@ fn start(args: &RunArgs) -> Result<u8> {
             request,
         };
         for effect in app.handle(input, Instant::now()) {
-            match effect {
-                Effect::Decode {
-                    target: DecodeTarget::Thumbnail { .. },
-                    ..
-                } => early.push(effect),
-                Effect::Decode {
-                    image,
-                    path,
-                    target,
-                } => worker.submit(Job {
-                    image,
-                    path,
-                    target,
-                }),
-                other => early.push(other),
-            }
+            start_early(effect, &worker, &mut early);
         }
     }
 
@@ -364,6 +349,34 @@ fn start(args: &RunArgs) -> Result<u8> {
     }
     log::write(format_args!("exited"));
     Ok(0)
+}
+
+/// Carries out an effect that arrives before the window exists if it starts or
+/// cancels the decode of a shown image, and adds any other to `early`, to be
+/// performed once the window is there.
+///
+/// A cancel applies only to the decodes asked for before it. Left in `early`,
+/// it would also drop a decode of the same image submitted after it, and the
+/// first frame would wait for that decode forever.
+fn start_early(effect: Effect, worker: &Worker, early: &mut Vec<Effect>) {
+    match effect {
+        Effect::Decode {
+            image,
+            path,
+            target,
+        } if !matches!(target, DecodeTarget::Thumbnail { .. }) => worker.submit(Job {
+            image,
+            path,
+            target,
+        }),
+        Effect::CancelDecode { image } => {
+            worker.cancel(image);
+            early.retain(
+                |effect| !matches!(effect, Effect::Prefetch { image: held, .. } if *held == image),
+            );
+        }
+        other => early.push(other),
+    }
 }
 
 /// Serves the class Explorer executes the open verb through, and returns the
@@ -1520,11 +1533,77 @@ mod tests {
     use super::*;
     use crate::model::app::{Button, Key, Modifiers};
     use crate::model::geometry::{PixelRect, Point};
+    use crate::model::session::SavedImage;
     use crate::protocol::{ListReply, LoadState};
     use crate::testutil::{
-        Format, GifFrame, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, read_image, unique_instance,
-        write_animated_gif, write_image,
+        Format, GifFrame, Pixels, Rgba, TempDir, VIEWER_TIMEOUT, read_image, solid,
+        unique_instance, write_animated_gif, write_image,
     };
+
+    /// Reopening a session selects each group's first image in turn, then the
+    /// image that was selected, so that image can be prefetched, cancelled and
+    /// asked for again before the window exists.
+    #[test]
+    fn a_reopened_selection_is_decoded_after_an_earlier_request_for_it_is_cancelled() {
+        let dir = TempDir::new().unwrap();
+        let saved = |name: &str, group: &str| SavedImage {
+            path: solid(dir.path(), name, Rgba::RED),
+            caption: None,
+            group: Some(group.to_owned()),
+        };
+        let session = Session {
+            images: vec![
+                saved("a.png", "one"),
+                saved("b.png", "two"),
+                saved("c.png", "two"),
+            ],
+            selected: Some(2),
+        };
+        // The worker stops after its first output until `release` is dropped,
+        // so the later decodes are still queued when they are cancelled.
+        let (release, held) = mpsc::channel::<()>();
+        let worker = Worker::spawn(move || {
+            let _ = held.recv();
+        });
+        let config = Config {
+            headless: true,
+            size: PixelSize::new(200, 100),
+            dpi: 96,
+            dark: true,
+        };
+        let mut app = App::new(config, Box::new(DiskFiles), Instant::now());
+        let mut early = Vec::new();
+        let mut cancelled = Vec::new();
+        for request in session.requests(false) {
+            let input = Input::Request {
+                id: COMMAND_LINE,
+                request,
+            };
+            for effect in app.handle(input, Instant::now()) {
+                if let Effect::CancelDecode { image } = effect {
+                    cancelled.push(image);
+                }
+                start_early(effect, &worker, &mut early);
+            }
+        }
+        let selected = app.set().selected().unwrap();
+        assert!(cancelled.contains(&selected));
+        // The viewer cancels these once it has a window.
+        for effect in &early {
+            if let Effect::CancelDecode { image } = effect {
+                worker.cancel(*image);
+            }
+        }
+
+        drop(release);
+        while let Some(output) = worker.recv_timeout(VIEWER_TIMEOUT) {
+            if output.image == selected {
+                assert!(output.result.is_ok());
+                return;
+            }
+        }
+        panic!("the selected image was never decoded");
+    }
 
     fn strs(args: &[&str]) -> Vec<OsString> {
         args.iter().map(OsString::from).collect()
