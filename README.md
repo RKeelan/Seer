@@ -122,7 +122,7 @@ Both executables are thin entry points over one library: `seer::cli` and `seer::
 - `cargo build --release` then `cargo run --release --example bench` measures the cold start on a 12-megapixel JPEG. The target is a median under 150 ms from process creation to the first frame, on a mid-range desktop. With `-- --open` it measures opening an image into a running viewer, with a target under 100 ms. `--headless` leaves the window hidden.
 - `cargo build` then `cargo run --example screenshots` makes this README's screenshots.
 
-CI runs on pull requests and on demand, on Windows. [docs/releasing.md](docs/releasing.md) describes how releases are made.
+CI runs on pull requests, on pushes to `main` and on demand, on Windows. [docs/releasing.md](docs/releasing.md) describes how releases are made.
 
 ## Licence
 
