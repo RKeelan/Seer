@@ -28,7 +28,7 @@ Double-click an image in Explorer, or select several and press Enter, once Seer 
 - Started with no images, from the Start menu or as `seerw` alone, the viewer reopens the images that were open when it was last closed, in their groups, with the same one selected. Images whose files are gone, and pasted images, are left out. `--no-restore` starts it empty. Started with images, it opens only those. Marks, zoom and rotation are not kept.
 - A folder given to `seerw` or `seer open` stands for the images directly in it, in the order Explorer sorts them by name. Subfolders are left out, and so are images added to the folder later.
 - The images either side of the one shown are decoded ahead, so moving to one shows it at once.
-- With more than one image open, a strip of thumbnails runs along the bottom of the window, with each group bracketed under its name. Click a thumbnail to show its image, or point at it for a close button. Shift+click and Ctrl+click select several, for `G` to group.
+- With more than one image open, a strip of thumbnails runs along the bottom of the window, with each group bracketed under its name. Click a thumbnail to show its image, or point at it for a close button. Drag the strip, or turn the wheel over it, to scroll it. Shift+click and Ctrl+click select several, for `G` to group.
 - When an open image's file changes, Seer reloads it, keeping the zoom, position, rotation and marks. A deleted file stays open, showing its last image. Seer never stops another program from writing or deleting a file.
 - The window follows Windows' light or dark setting for apps.
 
